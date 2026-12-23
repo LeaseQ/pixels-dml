@@ -75,6 +75,15 @@ and stops on the first failed commit. At the first progress check, shard
 shards commit and SQL verification returns exactly 1,000,000,000 unique IDs
 with all 60 tag columns NULL.
 
+The first run against the table that had previously been interrupted during
+the `c=16` experiment failed publication with 10203 after writing about
+469 MiB. That table was dropped and its exact failed-table directory was
+removed; no source CSV or probe table was touched. A fresh table with the
+same schema then committed `part-00000.csv` successfully in 259.497 s, and
+the runner advanced to the next shard. This makes “fresh table after an
+aborted long transaction” part of the baseline setup rather than silently
+reusing a dirty publication state.
+
 ## Next decision
 
 After the shard runner completes, compare total base-load wall time and output
