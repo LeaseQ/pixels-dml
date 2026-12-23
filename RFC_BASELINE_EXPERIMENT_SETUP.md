@@ -63,7 +63,7 @@ The control profile is:
 | Trino fixed writer count | 16 (`task_min_writer_count=16`, `task_max_writer_count=16`) |
 | Write redistribution | `redistribute_writes=true`, the default control route |
 | UPDATE primary-key resolver | 16, using the accepted bounded resolver |
-| COMPACT primary resolver | 8 unless the deployed stable default is explicitly recorded otherwise |
+| COMPACT primary resolver | 8, set explicitly for the baseline |
 
 The fixed writer count is deliberately 16. Earlier 24--32 writer experiments
 were useful probes, but they are not the control profile because writer count
