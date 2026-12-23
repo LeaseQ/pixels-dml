@@ -37,6 +37,24 @@ The target scale is 1,000,000,000 rows. The staged acceptance ladder is
 eight columns. Tag columns must be represented as SQL NULL in the benchmark
 contract; empty strings are not equivalent for tag predicates.
 
+## 2026-12-23 baseline-run correction
+
+The loader implementation confirms the NULL rule above: `\\N` and `null` are
+loaded as SQL NULL, while an empty CSV field becomes an empty string for
+`VARCHAR` and SQL NULL only for non-text types. Therefore a space-saving
+rewrite that removes trailing `\\N` values is not valid input for this
+benchmark.
+
+The current 1B-row base-load run uses the unmodified `\\N` representation for
+all not-yet-loaded shards. It loads one 7,812,500-row shard per transaction,
+with `-c 1 -n 1000000 -e 2 -p false`, and records success only after the CLI
+prints `LOAD is successful`. A temporary compactor had rewritten already
+loaded shards 0--9 to empty fields; it was stopped before reaching any
+unloaded shard. Shards 0--13 had completed before that compactor started, so
+the currently loaded rows remain subject to the strict-NULL final query gate.
+The final acceptance query must report zero non-NULL values in all 60 tag
+columns; a partial check of only one or two tag columns is insufficient.
+
 ## Workload stages and metrics
 
 Each stage is timed independently. A result is not reported as a single
