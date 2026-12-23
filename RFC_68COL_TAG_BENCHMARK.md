@@ -7,8 +7,9 @@ Date: 2026-11-19
 ## Purpose
 
 Make the 68-column tagging workload the primary end-to-end benchmark for the
-million-row UPDATE and INSERT goal. TPC-H is out of scope for this validation
-track. The workload is based on the supplied data-set design: one primary key,
+1-billion-row dataset and the INSERT/UPDATE throughput goal. TPC-H is out of
+scope for this validation track. The workload is based on the supplied
+data-set design: one primary key,
 one capture timestamp, six dimensions, and thirty `tag_type` / `tag_para`
 pairs.
 
