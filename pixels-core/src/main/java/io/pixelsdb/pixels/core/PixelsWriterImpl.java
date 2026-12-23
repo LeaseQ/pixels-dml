@@ -135,7 +135,24 @@ public class PixelsWriterImpl implements PixelsWriter
     private final PhysicalWriter physicalWriter;
     private final List<TypeDescription> children;
 
-    private final ExecutorService columnWriterService = Executors.newCachedThreadPool();
+    /**
+     * Column writes are submitted once per column and awaited as a group.  A
+     * cached pool per writer is dangerous for indexed loads because one load
+     * can have many virtual-node writers; it creates a new pool/thread set for
+     * every writer and can exhaust the process before the first file flush.
+     * Share a bounded pool across writers instead.  The system property keeps
+     * the knob available for controlled benchmarks.
+     */
+    private static final int COLUMN_WRITER_THREADS = Integer.getInteger(
+            "pixels.writer.column.threads",
+            Math.max(4, Math.min(16, Runtime.getRuntime().availableProcessors() / 2)));
+    private static final ExecutorService COLUMN_WRITER_SERVICE =
+            Executors.newFixedThreadPool(COLUMN_WRITER_THREADS, runnable -> {
+                Thread thread = new Thread(runnable, "pixels-column-writer");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private final ExecutorService columnWriterService = COLUMN_WRITER_SERVICE;
 
     private final boolean hasHiddenColumn;
 
@@ -583,8 +600,6 @@ public class PixelsWriterImpl implements PixelsWriter
             {
                 hiddenColumnWriter.close();
             }
-            columnWriterService.shutdown();
-            columnWriterService.shutdownNow();
         }
         catch (IOException e)
         {
@@ -646,8 +661,6 @@ public class PixelsWriterImpl implements PixelsWriter
                 LOGGER.warn("PixelsWriterImpl.abort: hiddenColumnWriter close failed", e);
             }
         }
-        columnWriterService.shutdown();
-        columnWriterService.shutdownNow();
         if (firstFailure != null)
         {
             throw firstFailure;

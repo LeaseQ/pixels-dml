@@ -112,7 +112,21 @@ public class PixelsWriterStreamImpl implements PixelsWriter
     private long curRowGroupNumOfRows = 0L;
     private int curRowGroupDataLength = 0;
     private final List<TypeDescription> children;
-    private final ExecutorService columnWriterService = Executors.newCachedThreadPool();
+    /**
+     * Share a bounded column writer pool across stream writers.  Indexed loads
+     * may create one writer per virtual node; a cached pool per writer causes
+     * thread explosion before the first flush.
+     */
+    private static final int COLUMN_WRITER_THREADS = Integer.getInteger(
+            "pixels.writer.column.threads",
+            Math.max(4, Math.min(16, Runtime.getRuntime().availableProcessors() / 2)));
+    private static final ExecutorService COLUMN_WRITER_SERVICE =
+            Executors.newFixedThreadPool(COLUMN_WRITER_THREADS, runnable -> {
+                Thread thread = new Thread(runnable, "pixels-stream-column-writer");
+                thread.setDaemon(true);
+                return thread;
+            });
+    private final ExecutorService columnWriterService = COLUMN_WRITER_SERVICE;
     /**
      * Whether any current hash value has been set.
      */
@@ -537,8 +551,6 @@ public class PixelsWriterStreamImpl implements PixelsWriter
             {
                 cw.close();
             }
-            columnWriterService.shutdown();
-            columnWriterService.shutdownNow();
         }
         catch (IOException e)
         {
