@@ -452,6 +452,15 @@ still running, so no materialized-tag or restart claim is made yet. Those
 claims will be added only after the CLI exits successfully and post-COMPACT
 SELECT plus restart checks pass.
 
+The live IndexServer log identifies the current scale bottleneck before
+completion: the compactor is issuing `resolvePrimaryEntries` in batches of
+16,384 keys, and each batch spends approximately 37--38 seconds in
+`locationResponseMs` while resolving the primary row locations. This is a
+roughly hour-scale serial resolution phase for the current 1B table, before
+physical rewrite and publication. The compactor and Retina processes remain
+alive; this observation is recorded as an in-progress diagnostic, not as a
+successful COMPACT result.
+
 ## Acceptance rules
 
 The benchmark is considered valid only if all of the following are true:
