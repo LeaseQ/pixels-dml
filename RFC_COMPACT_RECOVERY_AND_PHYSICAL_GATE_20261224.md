@@ -181,3 +181,31 @@ evidence that the runtime class mismatch is fixed; it is not yet the final 1B
 correctness result. The process remains active and acceptance still requires
 all source files, exact row/distinct/min/max checks, representative tag
 readback, and a restart/recovery readback.
+
+## Follow-up: Retina heap and visibility recovery
+
+The first successful-publish retry was not healthy to completion: the isolated
+Retina had only `-Xmx8G`, and high-concurrency primary resolution produced
+repeated `OutOfMemoryError: Java heap space` exceptions. The CLI workers then
+waited on failed RPC futures. The process was stopped without deleting the
+source. Its 19 published outputs were retained; 11 physical files that had no
+publish record were moved to `v-0-compact-orphan-after-oom-20261224`.
+
+The candidate Retina was restarted with `-Xmx32G` and
+`-XX:+ExitOnOutOfMemoryError`. During recovery, a readback found missing
+visibility for some still-REGULAR source files. The normal `addVisibility`
+RPC was rerun for both baseline paths, covering `paths=2 files=2158`. Trino
+then returned the exact baseline readback:
+
+```text
+count=1,001,000,000, min=1, max=1,001,000,000
+```
+
+The resumed compact run uses the same bounded CLI layout (`-c 2`, two source
+files per output, resolver parallelism 8, relocation parallelism 4,
+`-Xmx24G`, and stream publish). It has crossed publish again: 47 output files
+have completed publish, with continuing resolve/index/file metrics, Retina RSS
+about 28GB, and no OOM, ABI error, or compaction exception at the checkpoint.
+This proves the visibility repair and larger Retina heap are effective for the
+resumed path, but the full 1B materialization and final correctness/restart
+gates remain open.

@@ -1018,3 +1018,19 @@ resolver并发8、relocation并发4、`-Xmx24G`、`stream-publish=true`。本轮
 publish、24个物理输出，RSS约9--16GB，Retina CPU约4--17核，无
 `NoSuchMethodError`、OOM或任务异常。说明publish阶段修复已生效，但全量1B物化、
 行数/distinct/min/max、代表性tag读回和重启恢复门禁仍在运行，尚不宣称最终E2E完成。
+
+随后继续验证暴露出隔离 Retina 的第二个运行时边界：Xmx8G 在高并发
+`resolvePrimaryEntries` 期间发生多次 `OutOfMemoryError: Java heap space`，并使CLI
+worker长期等待失败RPC。该进程已停止，已publish的19个输出保留；未publish的11个
+物理孤儿文件移入 `v-0-compact-orphan-after-oom-20261224`，ordered源数据未删除。
+
+重启候选 Retina 时将 heap 提升到 `-Xmx32G` 并加入 `ExitOnOutOfMemoryError`。重启后
+发现部分 REGULAR 文件缺少 visibility；用基线表两个 path 通过正常 `addVisibility`
+RPC 重建，结果 `paths=2 files=2158`。Trino 随后恢复精确读回：
+`count=1,001,000,000, min=1, max=1,001,000,000`。
+
+恢复压缩已重新启动（`-c 2`、每输出2文件、resolver并发8、relocation并发4、
+`-Xmx24G` CLI、`stream-publish=true`），当前已完成47个publish/物理输出，候选
+Retina RSS约28GB，无OOM、NoSuchMethodError或任务异常，持续出现
+`PIXELS_COMPACTION_RESOLVE_METRIC`、`PIXELS_COMPACTION_INDEX_METRIC`和
+`Compact file`。全量物化、最终行数/distinct/tag读回及重启恢复门禁仍未完成。
