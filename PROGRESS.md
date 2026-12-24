@@ -994,3 +994,9 @@ publish前；切换到当前长跑配置：`-c 2`、每批2文件、resolver并�
 `-Xmx24G`、`stream-publish=true`。最新检查点为38个候选输出、73个 row metric、RSS
 约12GB、无 OOM；尚未产生首个 publish 指标，因此仍不宣称物理物化、吞吐或最终正确性。
 此前未 publish 的孤儿物理文件已清理，ordered 源数据和正式 partial backup 均保留。
+
+随后 thread dump 确认 c2/每批2文件、resolver并发4 的主要等待点是
+`resolvePrimaryEntries`；该轮未产生 publish 指标，孤儿输出已清理并保留日志。当前
+重新从完整 ordered 基线启动 `-c 2`、每批2文件、resolver并发8、relocation并发4，
+`stream-publish=true`。最新检查点为73个候选输出、215个 row-progress、RSS约12.7GB，
+无 OOM；publish、全量数据校验和重启门禁仍未通过。

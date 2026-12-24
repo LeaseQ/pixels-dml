@@ -126,3 +126,14 @@ reached the first stream publish metric. The temporary files from stopped
 pre-publish attempts were removed; ordered source files and retained partial
 backups were not deleted. This is still an active physical-gate run, not a
 correctness or throughput result.
+
+## Follow-up: resolver concurrency probe
+
+The c2/two-file run with resolver parallelism 4 was stopped after a live thread
+dump showed all eight resolver workers waiting in `resolvePrimaryEntries` and
+no output had reached stream publish. Its log is retained as
+`compact-stream-c2-files2-reloc4.log`. A fresh run now uses the same bounded
+memory layout with `pixels.compact.primary-resolve-parallelism=8` and
+relocation parallelism 4. At the latest live checkpoint it had 73 physical
+candidate files, 215 row-progress records, RSS about 12.7GB, and no OOM or
+publish failure. Publish and correctness gates remain open.
