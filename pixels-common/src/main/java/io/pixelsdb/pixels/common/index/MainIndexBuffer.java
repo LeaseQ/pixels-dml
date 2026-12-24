@@ -248,6 +248,18 @@ public class MainIndexBuffer implements Closeable
     }
 
     /**
+     * Look up only the point/range cache, without scanning every active file
+     * buffer.  Persistent main-index readers use this after loading their
+     * row-id range snapshot; a full buffer scan is then needed only for rows
+     * outside the persistent ranges (for example newly inserted or relocated
+     * rows).
+     */
+    public IndexProto.RowLocation lookupCache(long rowId) throws MainIndexException
+    {
+        return this.indexCache.lookup(rowId);
+    }
+
+    /**
      * Build a stable snapshot of the (row id -> row location) mappings of the given file id.
      * This method must not mutate the buffer or cache; callers should only discard the buffered
      * entries after the snapshot has been durably committed.

@@ -39,6 +39,7 @@ import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.*;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +79,16 @@ public class SqliteMainIndex implements MainIndex
      * The SQL statement to query the row id range that covers the given row id (the two ? are of the same value).
      */
     private static final String queryRangeSql = "SELECT * FROM row_id_ranges WHERE row_id_start <= ? AND ? < row_id_end";
+
+    /**
+     * Resolve a batch of row ids without issuing one SQLite range query per
+     * row.  COMPACT typically resolves 16,384 rows at a time, while the range
+     * table is only a few thousand entries even for the 1B-row fixture.
+     */
+    private static final String queryAllRangesSql =
+            "SELECT row_id_start, row_id_end, file_id, rg_id, " +
+                    "rg_row_offset_start, rg_row_offset_end " +
+                    "FROM row_id_ranges ORDER BY row_id_start";
 
     /**
      * The SQL statement to delete the row id ranges covered by the given row id range.
@@ -251,23 +262,62 @@ public class SqliteMainIndex implements MainIndex
     @Override
     public List<IndexProto.RowLocation> getLocations(List<Long> rowIds) throws MainIndexException
     {
-        ImmutableList.Builder<IndexProto.RowLocation> builder = ImmutableList.builder();
+        long batchStartNanos = System.nanoTime();
+        List<IndexProto.RowLocation> locations = new ArrayList<>(rowIds.size());
+        List<Long> misses = new ArrayList<>();
         this.cacheRwLock.readLock().lock();
         try
         {
             for (long rowId : rowIds)
             {
-                IndexProto.RowLocation location = this.indexBuffer.lookup(rowId);
+                // Do not call MainIndexBuffer.lookup() here: on a cache miss it
+                // scans every active file buffer.  COMPACT resolves historical
+                // rows, so that fallback is both unnecessary and quadratic in
+                // the number of active files.  The persistent range snapshot
+                // below handles the normal path, and the full scan remains a
+                // fallback only for rows outside persisted ranges.
+                IndexProto.RowLocation location = this.indexBuffer.lookupCache(rowId);
+                locations.add(location);
                 if (location == null)
                 {
-                    location = getRowLocationFromSqlite(rowId);
+                    misses.add(rowId);
                 }
-                // Skip rowIds that have no mapping in either the buffer or SQLite;
-                // the returned list contains only the resolvable locations and the
-                // caller decides how to handle the missing ones.
-                if (location != null)
+            }
+
+            if (!misses.isEmpty())
+            {
+                // Hold both read locks while taking the snapshot.  Writers
+                // already use the same locks, so the snapshot cannot race a
+                // range flush or a point-entry relocation.
+                this.dbRwLock.readLock().lock();
+                try
                 {
-                    builder.add(location);
+                    List<RowIdRange> ranges = getAllRowIdRangesFromSqlite();
+                    for (RowIdRange range : ranges)
+                    {
+                        this.indexCache.admitRange(range);
+                    }
+                    for (int i = 0; i < locations.size(); i++)
+                    {
+                        if (locations.get(i) == null)
+                        {
+                            IndexProto.RowLocation location =
+                                    this.indexBuffer.lookupCache(rowIds.get(i));
+                            if (location == null)
+                            {
+                                location = findLocationInRanges(rowIds.get(i), ranges);
+                            }
+                            if (location == null)
+                            {
+                                location = this.indexBuffer.lookup(rowIds.get(i));
+                            }
+                            locations.set(i, location);
+                        }
+                    }
+                }
+                finally
+                {
+                    this.dbRwLock.readLock().unlock();
                 }
             }
         }
@@ -275,7 +325,78 @@ public class SqliteMainIndex implements MainIndex
         {
             this.cacheRwLock.readLock().unlock();
         }
-        return builder.build();
+        // Preserve the historical contract: missing row ids are omitted.
+        List<IndexProto.RowLocation> result = new ArrayList<>(locations.size());
+        for (IndexProto.RowLocation location : locations)
+        {
+            if (location != null)
+            {
+                result.add(location);
+            }
+        }
+        logger.info("[PIXELS_BULK_MAIN_INDEX_METRIC] rows={}, misses={}, totalMs={}",
+                rowIds.size(), misses.size(), (System.nanoTime() - batchStartNanos) / 1_000_000.0);
+        return ImmutableList.copyOf(result);
+    }
+
+    private List<RowIdRange> getAllRowIdRangesFromSqlite() throws MainIndexException
+    {
+        List<RowIdRange> ranges = new ArrayList<>();
+        try (PreparedStatement pst = this.connection.prepareStatement(queryAllRangesSql);
+             ResultSet rs = pst.executeQuery())
+        {
+            while (rs.next())
+            {
+                long rowIdStart = rs.getLong("row_id_start");
+                long rowIdEnd = rs.getLong("row_id_end");
+                int rgRowOffsetStart = rs.getInt("rg_row_offset_start");
+                int rgRowOffsetEnd = rs.getInt("rg_row_offset_end");
+                if (rowIdEnd - rowIdStart != rgRowOffsetEnd - rgRowOffsetStart)
+                {
+                    throw new MainIndexException("The width of row id range (" +
+                            rowIdStart + ", " + rowIdEnd + ") does not match the width " +
+                            "of row group row offset range (" + rgRowOffsetStart + ", " +
+                            rgRowOffsetEnd + ")");
+                }
+                ranges.add(new RowIdRange(rowIdStart, rowIdEnd,
+                        rs.getLong("file_id"), rs.getInt("rg_id"),
+                        rgRowOffsetStart, rgRowOffsetEnd));
+            }
+            return ranges;
+        }
+        catch (SQLException e)
+        {
+            throw new MainIndexException("Failed to query row id ranges from sqlite", e);
+        }
+    }
+
+    private static IndexProto.RowLocation findLocationInRanges(long rowId, List<RowIdRange> ranges)
+    {
+        int low = 0;
+        int high = ranges.size() - 1;
+        while (low <= high)
+        {
+            int mid = (low + high) >>> 1;
+            RowIdRange range = ranges.get(mid);
+            if (rowId < range.getRowIdStart())
+            {
+                high = mid - 1;
+            }
+            else if (rowId >= range.getRowIdEnd())
+            {
+                low = mid + 1;
+            }
+            else
+            {
+                return IndexProto.RowLocation.newBuilder()
+                        .setFileId(range.getFileId())
+                        .setRgId(range.getRgId())
+                        .setRgRowOffset(range.getRgRowOffsetStart() +
+                                (int) (rowId - range.getRowIdStart()))
+                        .build();
+            }
+        }
+        return null;
     }
 
     private IndexProto.RowLocation getRowLocationFromSqlite(long rowId) throws MainIndexException

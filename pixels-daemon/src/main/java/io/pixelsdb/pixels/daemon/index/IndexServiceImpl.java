@@ -1271,92 +1271,108 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
             long bucketBuildStart = System.nanoTime();
             for (int keyPosition = 0; keyPosition < request.getIndexKeysCount(); keyPosition++)
             {
-                if (request.getIgnoreMissing())
-                {
-                    IndexProto.IndexKey key = request.getIndexKeys(keyPosition);
-                    int bucketId = IndexUtils.getBucketIdFromByteBuffer(key.getKey());
-                    keysByBucket.computeIfAbsent(bucketId, ignored -> new ArrayList<>()).add(key);
-                    positionsByBucket.computeIfAbsent(bucketId, ignored -> new ArrayList<>()).add(keyPosition);
-                    singlePointIndexes.computeIfAbsent(bucketId, ignored -> {
-                        try
-                        {
-                            return SinglePointIndexFactory.Instance().getSinglePointIndex(
-                                    request.getTableId(), request.getIndexId(),
-                                    IndexOption.builder().vNodeId(bucketId).build());
-                        }
-                        catch (SinglePointIndexException e)
-                        {
-                            throw new IndexLookupRuntimeException(e);
-                        }
-                    });
-                }
+                IndexProto.IndexKey key = request.getIndexKeys(keyPosition);
+                int bucketId = IndexUtils.getBucketIdFromByteBuffer(key.getKey());
+                keysByBucket.computeIfAbsent(bucketId, ignored -> new ArrayList<>()).add(key);
+                positionsByBucket.computeIfAbsent(bucketId, ignored -> new ArrayList<>()).add(keyPosition);
+                singlePointIndexes.computeIfAbsent(bucketId, ignored -> {
+                    try
+                    {
+                        return SinglePointIndexFactory.Instance().getSinglePointIndex(
+                                request.getTableId(), request.getIndexId(),
+                                IndexOption.builder().vNodeId(bucketId).build());
+                    }
+                    catch (SinglePointIndexException e)
+                    {
+                        throw new IndexLookupRuntimeException(e);
+                    }
+                });
             }
             bucketBuildNanos = System.nanoTime() - bucketBuildStart;
             long[] resolvedRowIds = new long[request.getIndexKeysCount()];
             Arrays.fill(resolvedRowIds, -1L);
-            if (request.getIgnoreMissing())
+            long singlePointStart = System.nanoTime();
+            for (Map.Entry<Integer, List<IndexProto.IndexKey>> bucket : keysByBucket.entrySet())
             {
-                long singlePointStart = System.nanoTime();
-                for (Map.Entry<Integer, List<IndexProto.IndexKey>> bucket : keysByBucket.entrySet())
+                List<Long> rowIds = singlePointIndexes.get(bucket.getKey()).getUniqueRowIds(bucket.getValue());
+                List<Integer> positions = positionsByBucket.get(bucket.getKey());
+                if (rowIds.size() != positions.size())
                 {
-                    List<Long> rowIds = singlePointIndexes.get(bucket.getKey()).getUniqueRowIds(bucket.getValue());
-                    List<Integer> positions = positionsByBucket.get(bucket.getKey());
-                    for (int i = 0; i < rowIds.size(); i++)
+                    throw new SinglePointIndexException("batch unique lookup returned " +
+                            rowIds.size() + " rows for " + positions.size() + " keys");
+                }
+                for (int i = 0; i < rowIds.size(); i++)
+                {
+                    resolvedRowIds[positions.get(i)] = rowIds.get(i);
+                }
+            }
+            singlePointLookupNanos = System.nanoTime() - singlePointStart;
+            long locationResponseStart = System.nanoTime();
+            if (!request.getIgnoreMissing())
+            {
+                // COMPACT resolves a complete batch and requires every key to
+                // exist.  Resolve row ids first, then use the MainIndex batch
+                // API so the cache/db read locks are acquired once per batch
+                // instead of once per row.
+                List<Long> rowIds = new ArrayList<>(request.getIndexKeysCount());
+                for (int keyPosition = 0; keyPosition < request.getIndexKeysCount(); keyPosition++)
+                {
+                    long rowId = resolvedRowIds[keyPosition];
+                    if (rowId < 0)
                     {
-                        resolvedRowIds[positions.get(i)] = rowIds.get(i);
+                        builder.setErrorCode(ErrorCode.INDEX_ENTRY_NOT_FOUND);
+                        failed = true;
+                        break;
+                    }
+                    rowIds.add(rowId);
+                }
+                if (!failed)
+                {
+                    List<IndexProto.RowLocation> locations = mainIndex.getLocations(rowIds);
+                    if (locations.size() != rowIds.size())
+                    {
+                        builder.setErrorCode(ErrorCode.INDEX_GET_ROW_LOCATION_FAIL);
+                        failed = true;
+                    }
+                    else
+                    {
+                        for (int keyPosition = 0; keyPosition < request.getIndexKeysCount(); keyPosition++)
+                        {
+                            builder.addEntries(IndexProto.ResolvePrimaryEntry.newBuilder()
+                                    .setIndexKey(request.getIndexKeys(keyPosition))
+                                    .setRowId(rowIds.get(keyPosition))
+                                    .setRowLocation(locations.get(keyPosition))
+                                    .build());
+                            resolvedCount++;
+                        }
                     }
                 }
-                singlePointLookupNanos = System.nanoTime() - singlePointStart;
             }
-            long locationResponseStart = System.nanoTime();
-            for (int keyPosition = 0; keyPosition < request.getIndexKeysCount(); keyPosition++)
+            else
             {
-                IndexProto.IndexKey key = request.getIndexKeys(keyPosition);
-                long rowId;
-                if (request.getIgnoreMissing())
+                // Preserve the ignore-missing response contract: missing row
+                // ids are omitted, while resolvable entries retain request
+                // order and are returned with their matching keys.
+                for (int keyPosition = 0; keyPosition < request.getIndexKeysCount(); keyPosition++)
                 {
-                    rowId = resolvedRowIds[keyPosition];
-                }
-                else
-                {
-                    int bucketId = IndexUtils.getBucketIdFromByteBuffer(key.getKey());
-                    SinglePointIndex singlePointIndex = singlePointIndexes.computeIfAbsent(bucketId, ignored -> {
-                        try
-                        {
-                            return SinglePointIndexFactory.Instance().getSinglePointIndex(
-                                    request.getTableId(), request.getIndexId(),
-                                    IndexOption.builder().vNodeId(bucketId).build());
-                        }
-                        catch (SinglePointIndexException e)
-                        {
-                            throw new IndexLookupRuntimeException(e);
-                        }
-                    });
-                    rowId = singlePointIndex.getUniqueRowId(key);
-                }
-                if (rowId < 0)
-                {
-                    if (request.getIgnoreMissing())
+                    IndexProto.IndexKey key = request.getIndexKeys(keyPosition);
+                    long rowId = resolvedRowIds[keyPosition];
+                    if (rowId < 0)
                     {
                         continue;
                     }
-                    builder.setErrorCode(ErrorCode.INDEX_ENTRY_NOT_FOUND);
-                    failed = true;
-                    break;
+                    IndexProto.RowLocation location = mainIndex.getLocation(rowId);
+                    if (location == null)
+                    {
+                        continue;
+                    }
+                    builder.addEntries(IndexProto.ResolvePrimaryEntry.newBuilder()
+                            .setIndexKey(key)
+                            .setRowId(rowId)
+                            .setRowLocation(location)
+                            .build());
+                    resolvedCount++;
                 }
-                IndexProto.RowLocation location = mainIndex.getLocation(rowId);
-                if (location == null)
-                {
-                    builder.setErrorCode(ErrorCode.INDEX_GET_ROW_LOCATION_FAIL);
-                    failed = true;
-                    break;
-                }
-                builder.addEntries(IndexProto.ResolvePrimaryEntry.newBuilder()
-                        .setIndexKey(key)
-                        .setRowId(rowId)
-                        .setRowLocation(location)
-                        .build());
-                resolvedCount++;
             }
             locationResponseNanos = System.nanoTime() - locationResponseStart;
             if (!failed)

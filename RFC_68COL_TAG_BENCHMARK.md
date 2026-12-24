@@ -500,6 +500,50 @@ the same `1,001,000,000 | 1 | 1,001,000,000` row/min/max result. This passes
 the row/recovery gate, while the physical tag-materialization gate remains
 blocked by the COMPACT resolver bottleneck above.
 
+### 2026-12-24 primary-resolve optimization probe
+
+The first attempted fast path only batched `MainIndex` row-location lookup. A
+source audit showed that the larger cost was earlier: the `ignoreMissing=false`
+COMPACT path still called `SinglePointIndex.getUniqueRowId()` once per key,
+although the index layer already exposes `getUniqueRowIds()` and the RocksDB
+implementation reuses one iterator for the batch. The candidate now groups all
+requests by vnode for both missing-row modes, resolves each bucket in one batch,
+and then performs the existing batched main-index location lookup.
+
+The main-index side was also corrected independently. `SqliteMainIndex` now
+loads the persistent `row_id_ranges` table once on the first cache miss and
+resolves the batch in memory with binary search. `MainIndexBuffer.lookupCache()`
+avoids scanning every active file buffer for historical rows; a full buffer scan
+remains the fallback only for rows outside persistent ranges. The candidate
+preserves missing-row omission for `ignoreMissing=true` and exact response
+ordering for both modes.
+
+Evidence from the real `6256.main.index.db` and live index RPC on cds20:
+
+| Probe | Result |
+|---|---:|
+| Baseline `SqliteMainIndex.getLocations`, 16,384 row IDs | 664.2 ms |
+| Candidate first batch, same DB and IDs | 101.2 ms internal metric; 16,384 locations returned |
+| Candidate repeated batch, same DB and IDs | 45.6 ms internal metric; 16,384 locations returned |
+| Candidate live `resolvePrimaryEntries`, 16,384 keys, `ignoreMissing=false` | 768.9 ms service metric; 16,384 resolved |
+| Candidate RPC wall including first RocksDB vnode opens | 2.076 s |
+| Candidate RPC wall after warm-up | 1.892 s |
+
+The live service metric for the warm primary-resolve sample was:
+`bucketMs=58.783`, `singlePointMs=624.118`, `locationResponseMs=85.951`,
+`serviceMs=768.900`. This is approximately 38x faster than the earlier
+37--38-second batch symptom and approximately 10x faster than the isolated
+30-second single-point path observed with the incomplete fast path. It is a
+probe, not yet a successful physical COMPACT: the clean Retina restart used an
+older recoverable checkpoint with an empty baseline-file catalog, so tag-index
+enumeration could not safely be used to publish a compact table. The runtime
+was left out of the throughput acceptance claim for this reason.
+
+The candidate was compiled on cds20 with JDK 23 and exercised through the real
+index RPC. A complete COMPACT rerun remains the next gate after restoring a
+checkpoint containing the benchmark catalog: publish the compact output,
+validate all 68 columns and tags, restart, and repeat the row/tag checks.
+
 ## Acceptance rules
 
 The benchmark is considered valid only if all of the following are true:

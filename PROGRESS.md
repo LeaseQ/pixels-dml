@@ -926,3 +926,23 @@ schema（物理目录未删除）；Retina 完成 recovery，执行现有
 `getRetinaStatus -> markReady(recoveryEpoch)`，事务端口恢复。重启后的 Trino 查询再次
 返回 `1,001,000,000 | 1 | 1,001,000,000`。物理 tag materialization gate 仍等待
 primary-resolve 优化。详细证据见 `RFC_68COL_TAG_BENCHMARK.md`。
+
+2026-12-24 继续在 cds20 追 primary-resolve 瓶颈。修正了一个关键归因：此前只把
+`MainIndex` 做成批量解析，但 COMPACT 的 `ignoreMissing=false` 路径仍逐行调用
+`SinglePointIndex.getUniqueRowId()`。本轮让两种模式统一按 vnode 调用已有的
+`getUniqueRowIds()` 批量接口，并补齐候选运行时需要的 `SinglePointIndex`、RocksDB
+实现和 `IndexServiceImpl` 内部类；同时将 SQLite `row_id_ranges` 从逐 row 查询改为
+一次快照 + 内存二分，`MainIndexBuffer` 只在持久化范围外才扫描 active file buffers。
+
+真实 6256.main.index.db micro-probe：旧 `getLocations(16384)` 为 664.2ms，候选首次
+批量内部指标 101.2ms，重复批次 45.6ms，均返回 16,384 个位置。live index RPC 的
+16,384-key、`ignoreMissing=false` 样本返回 16,384 行，服务端指标为
+`bucketMs=58.783,singlePointMs=624.118,locationResponseMs=85.951,serviceMs=768.900`；
+首次包含 RocksDB vnode 冷打开的 RPC wall=2.076s，热 RPC wall=1.892s。相对此前
+COMPACT 每批约37--38s的症状，主解析约快38倍；这仍是 resolver probe，不是物理
+COMPACT 完成结果。由于 clean Retina 当前只能从旧可恢复 checkpoint 启动且 baseline
+catalog 为空，标签索引枚举无法安全跑到 publish，本轮不宣称物理物化门禁通过。
+
+下一步：恢复包含 benchmark catalog 的 checkpoint 后，用该候选完整重跑 COMPACT，检查
+publish、68列/tag 读回和重启耐久性；若全部通过，再与此前 INSERT 100,290 rows/s、
+UPDATE 166,470 rows/s 的基线并列记录。
