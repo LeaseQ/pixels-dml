@@ -544,6 +544,27 @@ index RPC. A complete COMPACT rerun remains the next gate after restoring a
 checkpoint containing the benchmark catalog: publish the compact output,
 validate all 68 columns and tags, restart, and repeat the row/tag checks.
 
+### 2026-12-24 real COMPACT retry after dependency fix
+
+After loading the complete candidate class set into Retina, the real CLI command
+`COMPACT -s baseline_1b -t base_null_1b -n false -c 1` passed tag-index
+enumeration and primary resolution:
+
+```text
+tag_entries=3 tagged_rows=1100000 resolve_rows=1100000
+resolve_rpc_count=68 resolve_ms=39083.88918
+```
+
+The primary batches were approximately 0.50s each, with representative service
+metrics around `bucketMs=18ms`, `singlePointMs=484ms`, and
+`locationResponseMs=4ms`. This confirms the optimization in the real COMPACT
+call chain, not only in an isolated RPC probe. The attempt still did not pass
+physical materialization: `baselineFiles=0` in the recoverable checkpoint made
+the clean runtime's source catalog invisible to the Retina-backed compaction
+path, so the CLI recorded `physical_rewrite outputs=0`, `rows=0`, and
+`publish outputs=0`. The ordered source directory remained intact (2,241
+source files); no compact output or throughput claim was accepted.
+
 ## Acceptance rules
 
 The benchmark is considered valid only if all of the following are true:

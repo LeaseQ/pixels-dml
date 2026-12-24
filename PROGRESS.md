@@ -946,3 +946,13 @@ catalog 为空，标签索引枚举无法安全跑到 publish，本轮不宣称�
 下一步：恢复包含 benchmark catalog 的 checkpoint 后，用该候选完整重跑 COMPACT，检查
 publish、68列/tag 读回和重启耐久性；若全部通过，再与此前 INSERT 100,290 rows/s、
 UPDATE 166,470 rows/s 的基线并列记录。
+
+随后在补齐 Retina 运行时依赖后重试真实 CLI：
+`COMPACT -s baseline_1b -t base_null_1b -n false -c 1`。这次已通过标签枚举和主键
+解析，得到 `tag_entries=3, tagged_rows=1100000, resolve_rpc_count=68,
+resolve_ms=39083.88918`，证明候选优化进入真实 COMPACT 链路，且单批约0.50s。
+但是 clean checkpoint 的 `baselineFiles=0` 仍使物理源目录对 compaction catalog 不可见，
+最终指标为 `physical_rewrite outputs=0, rows=0, publish outputs=0`；ordered 源目录
+仍保留2,241个文件，没有把这次当作物理物化成功或吞吐样本。下一阻塞点已从 primary
+resolve 转为恢复一个包含 benchmark catalog 的有效 checkpoint，然后重跑 publish、
+68列/tag 读回和重启门禁。
