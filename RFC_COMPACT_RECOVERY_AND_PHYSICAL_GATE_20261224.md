@@ -209,3 +209,30 @@ about 28GB, and no OOM, ABI error, or compaction exception at the checkpoint.
 This proves the visibility repair and larger Retina heap are effective for the
 resumed path, but the full 1B materialization and final correctness/restart
 gates remain open.
+
+## Follow-up: v3 OOM and reverse-map candidate
+
+The Xmx32G v3 retry later reached 108 successful publish/index-relocation
+records and then terminated with `OutOfMemoryError: Java heap space`. A live
+thread dump showed the CLI waiting in `CompactExecutor.updatePrimaryIndexLocations`
+while multiple Retina requests queued on the `SqliteMainIndex.putEntries`
+write lock; the measured `main_index_ms` had grown to roughly 100 seconds.
+The 146 physical files without a publish record were moved to
+`v-0-compact-orphan-after-retina-oom-20261224`; published files and ordered
+source files were retained.
+
+The next isolated candidate keeps a reverse `rowIdToFileId` mapping in
+`MainIndexBuffer.insertNew` and removes the active-file fallback scan from the
+insert path. The class was compiled with JDK 23 and deployed together with the
+matching overlay classes. After Retina restart, the CLI first spent about 22
+minutes opening the approximately 18GiB local RocksDB tag index; the CLI was
+blocked in `listTagIndexEntries` during that interval, so this is recorded as a
+cold-start/recovery cost rather than compaction throughput.
+
+Once the tag index became ready, the v4 run crossed the publish gate again. At
+the latest checkpoint it had 54 successful publish/index-relocation records and
+183 physical files in the compact directory including retained earlier outputs.
+There were no OOM, ABI, or compaction exceptions; Retina RSS was about 35GB and
+CLI RSS about 8GB. The run remains active. Full materialization, exact
+`count/distinct/min/max`, representative tag readback, and restart/recovery
+readback are still required before claiming the 1B E2E gate.

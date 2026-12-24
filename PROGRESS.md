@@ -1039,3 +1039,18 @@ Retina RSS约28GB，无OOM、NoSuchMethodError或任务异常，持续出现
 持续产生 `PIXELS_COMPACTION_RESOLVE_METRIC`、`PIXELS_COMPACTION_INDEX_METRIC` 和
 `Compact file`，无 OOM、NoSuchMethodError、异常或失败日志。该批次仍在处理剩余源文件，
 全量物化和最终五道门禁尚未宣称通过。
+
+2026-12-24 进一步确认 v3 在108个成功publish/索引迁移后退出，Retina日志为
+`OutOfMemoryError: Java heap space`；thread dump显示主要等待点是
+`SqliteMainIndex.putEntries`的写锁队列，`main_index_ms`已上升到约100秒。未登记的
+146个物理文件已移入 `v-0-compact-orphan-after-retina-oom-20261224`，已发布文件和
+ordered源数据均保留，未把该轮当作完成结果。
+
+随后在 `MainIndexBuffer` 候选中补上活动缓冲区的 `rowIdToFileId` 维护，并移除插入路径
+对所有活动文件的回退扫描；完整类已用JDK 23编译并部署到隔离候选overlay。重启后的
+v4先经历约22分钟的1B标签RocksDB冷启动（本地RocksDB约18GiB，Retina RSS约10--18GB），
+这段时间CLI停在 `listTagIndexEntries`，不是文件compaction吞吐。冷启动完成后，
+`compact-stream-resume-v4-reverse-map-c2.log` 已持续产生row/resolve/index/publish指标；
+最新检查点为54个publish、54次主索引迁移、183个物理文件（含此前保留文件），错误数为0，
+Retina RSS约35GB，CLI RSS约8GB。当前仍未通过全量物化、精确行数/distinct/min/max、
+代表性tag读回和重启恢复五道门禁，因此不宣称1B E2E完成。
