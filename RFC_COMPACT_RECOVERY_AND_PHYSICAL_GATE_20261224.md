@@ -63,6 +63,27 @@ publish success, exact row/distinct/min/max checks, representative tag
 readback, and a Retina restart/recovery readback. Until then this RFC does not
 claim 1B tag materialization success or a compact throughput number.
 
+## Follow-up: bounded relocation-memory retry
+
+The `-c 16` run was stopped after repeated `OutOfMemoryError: Java heap space`
+while retaining relocation maps. At stop time it had 504 source-file metrics,
+48 output files, and 10.65GB of partial output. All partial files were moved
+to `v-0-compact-partial-c16-20261224`; the ordered source directory was not
+changed.
+
+The memory cause is structural: the tag compactor retained a boxed
+row-location and protobuf primary-key entry for every row in each output, and
+the default output block contained 32 source files. The branch now supports
+`pixels.compact.input-files-per-output` to bound that state. The new retry uses
+`-c 8`, `-Xmx24G`, `pixels.compact.primary-resolve-parallelism=8`, and
+`pixels.compact.input-files-per-output=1`, with the grouped update lookup and
+4,096-row read batch from the preceding commits.
+
+At the first bounded-run checkpoint it had 88 source-file metrics, 96 output
+files, and 4.25GB of output with about 27GB RSS and no OOM. It remains the
+active physical-gate run. Its final publish and correctness gates are still
+required before claiming completion.
+
 ## Interpretation
 
 The repair changed the observed blocker from “catalog has no eligible source

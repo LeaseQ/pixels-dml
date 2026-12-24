@@ -971,3 +971,13 @@ resolve 转为恢复一个包含 benchmark catalog 的有效 checkpoint，然后
 row metric。此时不提前宣称publish、1B tag物化或吞吐结论；待进程结束后还需通过
 物理输出、publish、行数/distinct/min/max、代表性tag读回和重启恢复五道门禁。
 详细记录见 `RFC_COMPACT_RECOVERY_AND_PHYSICAL_GATE_20261224.md`。
+
+随后验证了 c16 的内存边界：约500个源文件级 metric、48个输出、10.65GB partial
+输出时出现多次 `OutOfMemoryError: Java heap space`，因此停止并将 partial 文件隔离到
+`v-0-compact-partial-c16-20261224`，未删除 ordered 源数据。根因是 tag compactor 在
+一个默认32源文件输出内保留每行的 boxed relocation map 和 protobuf primary key。
+
+分支新增 `pixels.compact.input-files-per-output`，当前改用 `-c 8`、`-Xmx24G`、
+resolver并发8、每输出1个源文件的 bounded retry；结合按文件/row group分组的标签更新
+查找和4096行读取批次，首个检查点为88个源文件级 metric、96个输出、4.25GB，RSS约
+27GB且无 OOM。该任务仍在运行，publish、全量读回和重启恢复门禁尚未宣称通过。
