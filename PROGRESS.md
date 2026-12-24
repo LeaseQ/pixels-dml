@@ -1130,3 +1130,22 @@ CLI RSS约6.9GiB。随后仍停在既有 `CompactExecutor.java:230` 逐文件
 `MetadataService.getFileType()` 前置过滤，约11.5分钟无物理输出，线程栈确认是等待该RPC，
 已停止CLI但未删除或发布文件。因此服务端快照门禁有正向证据，完整
 `UPDATE -> COMPACT -> physical readback`仍未通过，10M/100M/1B暂不启动。
+
+2026-12-25 修正并完成1M `INSERT_THEN_UPDATE`完整物化门禁。发现隔离CLI原配置仅有
+`dml.tag.columns=tag_1_type,tag_1_para`，因此不能代表30组标签。扩成60列后对已物化
+中间文件再次COMPACT，出现tag_2..tag_30仅562,805行非空；直接流式检查Tag Index则每列
+仍有1,000,000个主键。该重复物化样本拒绝，不作为基线，并记录为重定位中间态风险。
+
+随后从已验收`insert_null_1m_20261225`重新复制出干净副本，只做一次60列UPDATE和首轮
+COMPACT，正式目标为`insert_then_update_1m_20261225_clean2`。UPDATE query
+`20261224_231300_00194_5i88v`返回1,000,000行，`exact_eligible=true`、
+`rpc_count=1`、connector total=7.189s。COMPACT日志为`tag_entries=60`、
+`tagged_rows=1000000`、`resolve_rows=1000000`、`resolve_rpc_count=62`、
+`resolve_ms=5112.056876`，物理重写1个输出文件且`relocated_rows=1000000`。
+
+关闭ordered path、只读compact path的独立物理回读通过完整门禁：
+`rows=1000000`、`distinct_id=1000000`、`min_id=1`、`max_id=1000000`；
+30个`tag_N_type`和30个`tag_N_para`列每列均为1,000,000个非空值，并精确匹配
+`BASELINE_1`/`3.1400`。因此1M的INSERT_NULL、INSERT_TAGGED及
+INSERT_THEN_UPDATE（UPDATE→COMPACT→physical readback）均已通过；10M尚未启动，
+下一步沿用相同60列配置和首轮COMPACT生命周期逐级验证。

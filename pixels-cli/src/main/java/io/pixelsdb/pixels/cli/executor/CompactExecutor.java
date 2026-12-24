@@ -50,10 +50,12 @@ import net.sourceforge.argparse4j.inf.Namespace;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutionException;
@@ -217,17 +219,36 @@ public class CompactExecutor implements CommandExecutor
         {
             statuses.addAll(compactStorage.listStatus(layout.getCompactPathUris()));
         }
+        Set<String> regularFilePaths = new HashSet<>();
+        for (Path path : layout.getOrderedPaths())
+        {
+            for (File file : metadataService.getRegularFiles(path.getId()))
+            {
+                regularFilePaths.add(File.getFilePath(path, file));
+            }
+        }
+        if (useTagCompactor && !tagEntries.isEmpty())
+        {
+            for (Path path : layout.getCompactPaths())
+            {
+                for (File file : metadataService.getRegularFiles(path.getId()))
+                {
+                    regularFilePaths.add(File.getFilePath(path, file));
+                }
+            }
+        }
         Iterator<Status> statusIterator = statuses.iterator();
         while (statusIterator.hasNext())
         {
             Status status = statusIterator.next();
             // A table-root URI is a supported layout form.  LocalFS returns
             // the root directory itself from listStatus(root), but directory
-            // URIs are not registered as metadata files.  Filter them before
-            // asking MetadataService for a file type.
+            // URIs are not registered as metadata files.  Metadata regular
+            // files are fetched once per path to avoid one RPC per physical
+            // file during compaction startup.
             if (status.isDirectory() || !status.getName().endsWith(".pxl") ||
                     orderStorage.isDirectory(status.getPath()) ||
-                    metadataService.getFileType(status.getPath()) != File.Type.REGULAR)
+                    !regularFilePaths.contains(status.getPath()))
             {
                 statusIterator.remove();
             }

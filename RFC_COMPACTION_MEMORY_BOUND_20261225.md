@@ -155,3 +155,70 @@ for about 11.5 minutes in the existing sequential source-file filter at
 dump confirmed the blocking RPC. It was stopped without deleting or publishing
 files. Therefore the 1M `UPDATE -> COMPACT -> physical readback` gate remains
 unaccepted, and no 10M/100M/1B stage starts from this result.
+
+## Corrected 1M full-tag materialization gate (2026-12-25)
+
+The first retry also exposed a configuration mismatch: the isolated CLI had
+`dml.tag.columns=tag_1_type,tag_1_para`, so its physical output could only
+materialize the first tag group. After changing the isolated configuration to
+all 60 tag columns, a rerun over the already-compacted intermediate files
+showed a second, separate hazard: 1,000,000 rows were read, but only 562,805
+rows had tag groups 2--30 in the resulting physical output. The durable Tag
+Index itself still streamed 1,000,000 primary keys for every one of the 60
+columns. This intermediate rerun is rejected and is not a baseline sample;
+it is retained as evidence that a second compaction over relocated compact
+files must not be substituted for the first materialization gate.
+
+To isolate the formal gate from that intermediate state, a fresh clone was
+made from the accepted NULL INSERT and updated once before COMPACT. The final
+formal diagnostic target was `insert_then_update_1m_20261225_clean2`, using
+the normal table-root path layout. The UPDATE was one exact-route statement
+assigning all 60 tag columns to fixed non-NULL values:
+
+```text
+UPDATE: 1,000,000 rows
+query: 20261224_231300_00194_5i88v
+route: executor=MPP exact_eligible=true domain_summary=id=1000000
+connector total_ms=7189.150; rpc_count=1; request_bytes=10001559
+```
+
+The accepted COMPACT configuration was:
+
+```text
+dml.tag.columns=tag_1_type,...,tag_30_type,tag_1_para,...,tag_30_para
+CLI: -Xmx32G -XX:+UseG1GC -XX:InitiatingHeapOccupancyPercent=35
+-Dpixels.compact.input-files-per-output=1
+-Dpixels.compact.read-batch-size=4096
+-Dpixels.compact.primary-resolve-parallelism=2
+-Dpixels.compact.primary-relocate-parallelism=1
+-Dpixels.compact.stream-publish=true
+compact concurrency: -c 1
+```
+
+The clean2 physical run completed without an exception:
+
+```text
+tag_entries=60
+tagged_rows=1000000
+resolve_rows=1000000
+resolve_rpc_count=62
+resolve_ms=5112.056876
+physical_rewrite outputs=1 worker_ms=17133.127518
+relocated_rows=1000000 relocation_rpc_count=128
+```
+
+With `pixels.ordered_path_enabled=false` and
+`pixels.compact_path_enabled=true`, the independent compact-only readback
+passed the complete gate:
+
+```text
+rows=1000000 distinct_id=1000000 min_id=1 max_id=1000000
+tag_1_type..tag_30_type: each count=1000000 and value='BASELINE_1'
+tag_1_para..tag_30_para: each count=1000000 and value=3.1400
+```
+
+This accepts the staged 1M `INSERT_THEN_UPDATE` correctness/materialization
+gate. It does not start 10M yet: the next stage must use the same 60-column
+configuration and the same first-COMPACT-only lifecycle, while preserving the
+accepted NULL/Tagged INSERT gates and recording the UPDATE, COMPACT, and
+compact-only readback separately.
