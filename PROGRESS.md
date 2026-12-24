@@ -1034,3 +1034,8 @@ RPC 重建，结果 `paths=2 files=2158`。Trino 随后恢复精确读回：
 Retina RSS约28GB，无OOM、NoSuchMethodError或任务异常，持续出现
 `PIXELS_COMPACTION_RESOLVE_METRIC`、`PIXELS_COMPACTION_INDEX_METRIC`和
 `Compact file`。全量物化、最终行数/distinct/tag读回及重启恢复门禁仍未完成。
+2026-12-24 继续观察 Xmx32G Retina 恢复重跑：截至最新检查点，v3 日志已完成98个
+新的publish/索引重定位批次，物理目录共119个输出（含此前保留的19个），进程约30分钟，
+持续产生 `PIXELS_COMPACTION_RESOLVE_METRIC`、`PIXELS_COMPACTION_INDEX_METRIC` 和
+`Compact file`，无 OOM、NoSuchMethodError、异常或失败日志。该批次仍在处理剩余源文件，
+全量物化和最终五道门禁尚未宣称通过。
