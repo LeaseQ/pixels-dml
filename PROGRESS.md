@@ -956,3 +956,18 @@ resolve_ms=39083.88918`，证明候选优化进入真实 COMPACT 链路，且单
 仍保留2,241个文件，没有把这次当作物理物化成功或吞吐样本。下一阻塞点已从 primary
 resolve 转为恢复一个包含 benchmark catalog 的有效 checkpoint，然后重跑 publish、
 68列/tag 读回和重启门禁。
+
+2026-12-24 已修复上述 `outputs=0` 的真实原因并重新打开物理验证门：clean runtime
+的恢复 checkpoint `baselineFiles=0` 曾把基线目录对应的2,177个文件错误标为
+`RETIRED`。我保留了旧 etcd pointer 和修复前文件清单，只恢复 path ID `6438` 的
+这2,177个文件为 `REGULAR`，并通过正常 `addVisibility(filePath)` RPC 重建可见性，
+结果 `ok=2177 fail=0`。同时确认 JDK 23 Retina 必须带
+`--add-opens=java.base/java.nio=ALL-UNNAMED`，否则 DirectIoLib 在物理文件尾部读取
+处失败；该参数已加入隔离候选进程，未改共享服务。
+
+修复后同一真实命令已首次进入物理重写：c1在180秒内未封口输出，保留日志并将2个
+零字节临时文件移入 `v-0-compact-partial-c1-20261224`；随后切换到`-c 16`，当前
+仍在运行，已封口16个输出、约4.9GB，另有2个输出正在写入，已产生185个源文件级
+row metric。此时不提前宣称publish、1B tag物化或吞吐结论；待进程结束后还需通过
+物理输出、publish、行数/distinct/min/max、代表性tag读回和重启恢复五道门禁。
+详细记录见 `RFC_COMPACT_RECOVERY_AND_PHYSICAL_GATE_20261224.md`。
