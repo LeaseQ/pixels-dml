@@ -447,19 +447,58 @@ approximately `243,627 rows/s` by `total_ms`.
 
 The independent COMPACT of the 1B target was then launched with CLI
 `COMPACT -s baseline_1b -t base_null_1b -n no -c 16` at
-`2026-12-24T06:06:52+00:00`. At the time this RFC entry was prepared it was
-still running, so no materialized-tag or restart claim is made yet. Those
-claims will be added only after the CLI exits successfully and post-COMPACT
-SELECT plus restart checks pass.
+`2026-12-24T06:06:52+00:00`. Two resolver settings were examined. The
+default resolver completed approximately 100 batches at about 37--38 seconds
+per batch before being stopped. The resolver-8 run reached the tag snapshot
+and then stalled in primary-location resolution. The repaired rerun recorded:
 
-The live IndexServer log identifies the current scale bottleneck before
-completion: the compactor is issuing `resolvePrimaryEntries` in batches of
-16,384 keys, and each batch spends approximately 37--38 seconds in
-`locationResponseMs` while resolving the primary row locations. This is a
-roughly hour-scale serial resolution phase for the current 1B table, before
-physical rewrite and publication. The compactor and Retina processes remain
-alive; this observation is recorded as an in-progress diagnostic, not as a
-successful COMPACT result.
+```text
+PIXELS_TAG_INDEX_METRIC:
+tag_entries=3 tagged_rows=1100000 resolve_rows=1100000
+resolve_rpc_count=68 resolve_ms=268949.395594
+```
+
+This is positive evidence that the three tag entries and 1.1M tagged rows
+were recovered into the tag index, but it is not physical materialization:
+the compactor remained blocked in `awaitPrimaryResolutions` with 16 workers
+waiting on primary resolution and no compact output was published. The run
+was stopped after approximately 15 minutes; its zero-byte partial outputs
+were moved to the recoverable
+`/home/pixels/validation-million-update/runtime/e2e-1b/compact-repaired-partial-backup`
+directory. No successful COMPACT throughput or post-COMPACT tag-column claim
+is made.
+
+The live IndexServer log identifies the current scale bottleneck: the
+compactor issues `resolvePrimaryEntries` in batches of 16,384 keys, and each
+batch spends approximately 37--38 seconds in `locationResponseMs` while
+resolving primary row locations. This is an hour-scale serial resolution
+phase for the current 1B table, before physical rewrite and publication.
+
+### Metadata repair and restart gate
+
+The first compact attempt exposed a duplicated shard in the clean runtime's
+metadata: retaining both an orphan 7,812,500-row shard and its formal duplicate
+made the logical table count `1,008,812,500`. The duplicate formal file set was
+moved to the recoverable
+`/home/pixels/validation-million-update/runtime/e2e-1b/formal-duplicate-backup`
+directory, while the orphan files retained their original file IDs. The
+resulting metadata row count is correct:
+
+```text
+count(*)=1,001,000,000; min(id)=1; max(id)=1,001,000,000
+```
+
+For the restart gate, the clean runtime's native Retina library link was
+repaired and its recovery buffer setting was reduced from 256MB to 64MB. The
+clean runtime metadata was also reduced to the benchmark schema by dropping
+the unrelated historical `validationfresh` and `validation3` schemas; their
+physical directories were not deleted. Retina then completed recovery from
+`recovery_cds20_1240014.bin`, was explicitly promoted through the normal
+`getRetinaStatus -> markReady(recoveryEpoch)` handshake, and reported READY.
+The transaction port returned, and a fresh Trino query after restart returned
+the same `1,001,000,000 | 1 | 1,001,000,000` row/min/max result. This passes
+the row/recovery gate, while the physical tag-materialization gate remains
+blocked by the COMPACT resolver bottleneck above.
 
 ## Acceptance rules
 

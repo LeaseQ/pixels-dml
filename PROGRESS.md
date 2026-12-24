@@ -904,3 +904,25 @@ A/B 结论不变：默认继续 false。
 
 本次推送前重新检查的远端 `PROGRESS.md` blob 为
 `7f04864caecc9471a126f977ec0eb23e51a8eeed`。
+
+2026-12-24 在 cds20 完成交接文档要求的 1B clean-runtime E2E 收尾。远端分支推送前
+重新检查：branch tip=`2abf4c3d2a1d9990687aa6b37681a37b5bd4d815`，
+`PROGRESS.md` blob=`4eb18ea7a1dfe5a0d356e76c7c41e747d0efb5cd`。严格 NULL 基线为
+1,000,000,000 行；table-to-table INSERT 追加 1,000,000 行，SQL wall=9.971s，
+约 100,290 rows/s，最终表为 1,001,000,000 行。精确 UPDATE 100K 为 3.630s，
+1M 为 6.007s（约 166,470 rows/s SQL wall；connector 批处理约 243,627 rows/s）；
+带额外 `tag_1_type IS NULL` 谓词的 fallback 仅作诊断，在 48GB Trino 内存限制处失败。
+
+修复了 clean runtime 中一个重复 7,812,500 行 shard 的元数据问题：保留原始 orphan
+file IDs，形式重复文件移入 `e2e-1b/formal-duplicate-backup`，逻辑行数恢复为
+1,001,000,000、min/max=`1/1,001,000,000`。COMPACT resolver-8 已成功生成标签索引
+快照（3 entries、1.1M tagged rows、68 RPC、268,949ms），但在
+`awaitPrimaryResolutions` 主键解析阶段停止，未发布物理 compact 输出；因此不宣称
+标签列已物化。当前主要瓶颈仍是 16,384-key 批次的 primary resolve，单批约 37--38s。
+
+重启门禁已通过：clean runtime 修复 Retina native library link，将恢复写缓冲从 256MB
+降为 64MB，并只从元数据清理与本基线无关的 `validationfresh`/`validation3` 历史
+schema（物理目录未删除）；Retina 完成 recovery，执行现有
+`getRetinaStatus -> markReady(recoveryEpoch)`，事务端口恢复。重启后的 Trino 查询再次
+返回 `1,001,000,000 | 1 | 1,001,000,000`。物理 tag materialization gate 仍等待
+primary-resolve 优化。详细证据见 `RFC_68COL_TAG_BENCHMARK.md`。
