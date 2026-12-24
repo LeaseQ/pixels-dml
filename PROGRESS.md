@@ -1000,3 +1000,21 @@ publish前；切换到当前长跑配置：`-c 2`、每批2文件、resolver并�
 重新从完整 ordered 基线启动 `-c 2`、每批2文件、resolver并发8、relocation并发4，
 `stream-publish=true`。最新检查点为73个候选输出、215个 row-progress、RSS约12.7GB，
 无 OOM；publish、全量数据校验和重启门禁仍未通过。
+
+2026-12-24 继续完成真实 publish 排障。上一轮
+`compact-stream-c2-files2-resolve8-reloc4.log` 实际处理了1,089个物理输出，但在
+第一个 primary-index relocation RPC 返回 `UNKNOWN: Application error processing RPC`；
+Retina端真实异常为 `NoSuchMethodError: MainIndexCache.evictRangeContaining(long)`。
+根因不是数据或压缩算法，而是候选 overlay 只替换了调用方 `MainIndexBuffer`，没有同时
+替换提供该方法的 `MainIndexCache`，属于运行时类版本不一致。该轮输出已整体移入
+`v-0-compact-failed-nomethod-20261224`，ordered源数据未删除。
+
+已将匹配的 `MainIndexCache.class` 补入候选 overlay，并仅重启隔离候选 Retina
+（PID 3012365，带JDK 23 `java.nio`/`sun.nio.ch` add-opens）；启动日志确认
+`Retina service is ready`。随后从完整ordered基线重跑：`-c 2`、每输出2个源文件、
+resolver并发8、relocation并发4、`-Xmx24G`、`stream-publish=true`。本轮已出现有效
+`PIXELS_COMPACTION_INDEX_METRIC`（首个样本 `relocated_rows=1,587,224`、
+`relocation_rpc_count=128`）和 `Compact file ... is built`；约13分钟时已完成19个
+publish、24个物理输出，RSS约9--16GB，Retina CPU约4--17核，无
+`NoSuchMethodError`、OOM或任务异常。说明publish阶段修复已生效，但全量1B物化、
+行数/distinct/min/max、代表性tag读回和重启恢复门禁仍在运行，尚不宣称最终E2E完成。

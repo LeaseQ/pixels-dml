@@ -137,3 +137,47 @@ memory layout with `pixels.compact.primary-resolve-parallelism=8` and
 relocation parallelism 4. At the latest live checkpoint it had 73 physical
 candidate files, 215 row-progress records, RSS about 12.7GB, and no OOM or
 publish failure. Publish and correctness gates remain open.
+
+## Follow-up: runtime class consistency and first successful publish
+
+The next c2 retry processed physical files but failed when the first primary
+index relocation RPC was published. The client only saw
+`UNKNOWN: Application error processing RPC`; the isolated Retina log showed:
+
+```text
+NoSuchMethodError: boolean
+io.pixelsdb.pixels.common.index.MainIndexCache.evictRangeContaining(long)
+```
+
+This was a deployment error, not a compaction-data error. The candidate
+`MainIndexBuffer` called a method that was present in the matching source but
+the overlay did not contain the corresponding `MainIndexCache` class, so the
+base jar supplied an older ABI. The 1,089 files from that failed attempt were
+moved to `v-0-compact-failed-nomethod-20261224`; the ordered source directory
+was left intact.
+
+The matching `MainIndexCache.class` was added under the correct package path in
+the isolated overlay. Only the candidate Retina was restarted, with the JDK 23
+`java.nio` and `sun.nio.ch` opens required by DirectIoLib. Its log reached
+`Retina service is ready` without the previous ABI error.
+
+The fresh retry uses:
+
+```text
+-c 2
+-Xmx24G
+-Dpixels.compact.primary-resolve-parallelism=8
+-Dpixels.compact.primary-relocate-parallelism=4
+-Dpixels.compact.input-files-per-output=2
+-Dpixels.compact.stream-publish=true
+```
+
+This retry has now crossed the publish gate: its first relocation metric was
+`relocated_rows=1587224 relocation_rpc_count=128`, and the log contains
+successful `Compact file ... is built` records. At the first stable checkpoint
+there were 19 completed publishes and 24 physical output files, with roughly
+9--16GB RSS and no OOM, `NoSuchMethodError`, or compaction exception. This is
+evidence that the runtime class mismatch is fixed; it is not yet the final 1B
+correctness result. The process remains active and acceptance still requires
+all source files, exact row/distinct/min/max checks, representative tag
+readback, and a restart/recovery readback.
