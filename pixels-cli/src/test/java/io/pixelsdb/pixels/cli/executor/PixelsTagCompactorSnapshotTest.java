@@ -67,7 +67,7 @@ class PixelsTagCompactorSnapshotTest
         assertEquals(rowCount, snapshot.getTaggedRowCount());
         assertEquals(2, snapshot.getPrimaryResolveRpcCount());
         assertEquals(rowCount, snapshot.getPrimaryResolveRowCount());
-        assertEquals(rowCount, snapshot.getUpdates().size());
+        assertEquals(rowCount, snapshot.getUpdateLocationCount());
     }
 
     @Test

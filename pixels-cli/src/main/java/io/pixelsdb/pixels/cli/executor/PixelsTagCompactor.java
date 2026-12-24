@@ -47,6 +47,7 @@ import com.google.protobuf.ByteString;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -55,6 +56,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.Deque;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -85,9 +87,9 @@ final class PixelsTagCompactor
     private final Storage outputStorage;
     private final String targetPath;
     private final String tagColumnName;
-    private final Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates;
     /** Updates grouped by physical file and row group to avoid allocating a Location for every source row. */
     private final Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup;
+    private final Set<String> updateColumnNames;
     private final Map<Long, IndexProto.IndexKey> primaryKeysByRowId;
     private final Map<Long, IndexProto.RowLocation> relocatedLocations = new HashMap<>();
     private final IndexService indexService;
@@ -110,7 +112,12 @@ final class PixelsTagCompactor
      */
     static final class TagIndexSnapshot
     {
-        private final Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates;
+        /**
+         * This grouped structure is built once and shared by every output task.
+         * Re-grouping the full tag snapshot in each task multiplied the live
+         * map/object graph by the compaction concurrency.
+         */
+        private final Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup;
         private final int taggedRowCount;
         private final int primaryResolveRowCount;
         private final int primaryResolveRpcCount;
@@ -123,19 +130,35 @@ final class PixelsTagCompactor
                 int primaryResolveRpcCount,
                 long primaryResolveNanos)
         {
-            // PixelsTagCompactionUpdateMap.build already returns an unmodifiable
-            // map.  Copying it here rehashes every tagged row and becomes a
-            // dominant cost for million-row snapshots.
-            this.updates = requireNonNull(updates, "updates is null");
+            // Build the physical lookup once.  The source map is intentionally
+            // not retained after this conversion; otherwise every compaction
+            // task would share the grouped map but the snapshot would still
+            // retain a second location-keyed object graph.
+            this.updatesByFileAndRowGroup = groupUpdatesByFileAndRowGroup(
+                    requireNonNull(updates, "updates is null"));
             this.taggedRowCount = taggedRowCount;
             this.primaryResolveRowCount = primaryResolveRowCount;
             this.primaryResolveRpcCount = primaryResolveRpcCount;
             this.primaryResolveNanos = primaryResolveNanos;
         }
 
-        Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> getUpdates()
+        Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> getUpdatesByFileAndRowGroup()
         {
-            return updates;
+            return updatesByFileAndRowGroup;
+        }
+
+        int getUpdateLocationCount()
+        {
+            int count = 0;
+            for (Map<Integer, Map<Integer, Map<String, byte[]>>> rowGroups :
+                    updatesByFileAndRowGroup.values())
+            {
+                for (Map<Integer, Map<String, byte[]>> rows : rowGroups.values())
+                {
+                    count += rows.size();
+                }
+            }
+            return count;
         }
 
         int getTaggedRowCount()
@@ -165,7 +188,7 @@ final class PixelsTagCompactor
             Storage outputStorage,
             String targetPath,
             String tagColumnName,
-            Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates,
+            Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup,
             Map<Long, IndexProto.IndexKey> primaryKeysByRowId,
             IndexService indexService,
             long primaryTableId,
@@ -181,10 +204,12 @@ final class PixelsTagCompactor
         this.outputStorage = requireNonNull(outputStorage, "outputStorage is null");
         this.targetPath = requireNonNull(targetPath, "targetPath is null");
         this.tagColumnName = requireNonNull(tagColumnName, "tagColumnName is null");
-        // The snapshot owns an immutable update map.  Reusing it avoids a
-        // second million-entry Map.copyOf before compaction starts.
-        this.updates = requireNonNull(updates, "updates is null");
-        this.updatesByFileAndRowGroup = groupUpdatesByFileAndRowGroup(this.updates);
+        // The snapshot owns the grouped update map and shares it across output
+        // tasks.  Do not regroup it here: that creates one full duplicate per
+        // compaction task and is a dominant source of heap pressure.
+        this.updatesByFileAndRowGroup = requireNonNull(
+                updatesByFileAndRowGroup, "updatesByFileAndRowGroup is null");
+        this.updateColumnNames = collectUpdateColumnNames(this.updatesByFileAndRowGroup);
         // Tag rows are resolved before the rewrite; source rows are resolved in
         // bounded batches while they are read, so this map must remain mutable
         // until compact() has finished.
@@ -219,6 +244,23 @@ final class PixelsTagCompactor
                     .put(location.rowOffset(), entry.getValue());
         }
         return grouped;
+    }
+
+    private static Set<String> collectUpdateColumnNames(
+            Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> grouped)
+    {
+        Set<String> columnNames = new HashSet<>();
+        for (Map<Integer, Map<Integer, Map<String, byte[]>>> rowGroups : grouped.values())
+        {
+            for (Map<Integer, Map<String, byte[]>> rows : rowGroups.values())
+            {
+                for (Map<String, byte[]> columns : rows.values())
+                {
+                    columnNames.addAll(columns.keySet());
+                }
+            }
+        }
+        return columnNames;
     }
 
     static PixelsTagCompactor create(
@@ -267,7 +309,7 @@ final class PixelsTagCompactor
         requireNonNull(metadataService, "metadataService is null");
         return new PixelsTagCompactor(
                 sourcePaths, inputStorage, outputStorage, targetPath, tagColumnName,
-                snapshot.getUpdates(), java.util.Collections.emptyMap(), indexService,
+                snapshot.getUpdatesByFileAndRowGroup(), java.util.Collections.emptyMap(), indexService,
                 primaryTableId, primaryIndexId,
                 primaryKeyColumnNames, primaryKeyTypes, metadataService, blockSize, replication);
     }
@@ -522,9 +564,7 @@ final class PixelsTagCompactor
         }
 
         Map<String, Integer> tagColumns = new LinkedHashMap<>();
-        for (String configuredColumn : updates.values().stream()
-                .flatMap(columnUpdates -> columnUpdates.keySet().stream())
-                .distinct().collect(java.util.stream.Collectors.toList()))
+        for (String configuredColumn : updateColumnNames)
         {
             String columnName = configuredColumn.isEmpty() ? tagColumnName : configuredColumn;
             int column = schema.getFieldNames().indexOf(columnName);
@@ -622,7 +662,12 @@ final class PixelsTagCompactor
             List<IndexProto.IndexKey> pendingPrimaryKeys = new ArrayList<>(MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC);
             List<IndexProto.RowLocation> pendingOutputLocations =
                     new ArrayList<>(MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC);
-            List<PendingPrimaryResolution> pendingResolutions = new ArrayList<>();
+            // Keep only a bounded number of RPC batches and protobuf response
+            // graphs live at once.  The previous implementation appended every
+            // submitted future until the whole output finished, so a large
+            // source file retained all resolved entries even after they had
+            // already been recorded into the relocation maps.
+            Deque<PendingPrimaryResolution> pendingResolutions = new ArrayDeque<>();
             for (int rowGroupId = 0; rowGroupId < reader.getRowGroupNum(); rowGroupId++)
             {
                 PixelsReaderOption option = new PixelsReaderOption()
@@ -685,6 +730,10 @@ final class PixelsTagCompactor
                             {
                                 submitPrimaryResolution(pendingPrimaryKeys, pendingOutputLocations,
                                         primaryResolveExecutor, pendingResolutions);
+                                if (pendingResolutions.size() >= PRIMARY_RESOLVE_PARALLELISM)
+                                {
+                                    awaitOnePrimaryResolution(pendingResolutions.removeFirst());
+                                }
                             }
                         }
                     }
@@ -722,7 +771,7 @@ final class PixelsTagCompactor
             List<IndexProto.IndexKey> primaryKeys,
             List<IndexProto.RowLocation> outputLocations,
             ExecutorService primaryResolveExecutor,
-            List<PendingPrimaryResolution> pendingResolutions)
+            Deque<PendingPrimaryResolution> pendingResolutions)
     {
         if (primaryKeys.isEmpty())
         {
@@ -737,31 +786,37 @@ final class PixelsTagCompactor
         outputLocations.clear();
     }
 
-    private void awaitPrimaryResolutions(List<PendingPrimaryResolution> pendingResolutions)
+    private void awaitPrimaryResolutions(Deque<PendingPrimaryResolution> pendingResolutions)
             throws IOException
     {
-        for (PendingPrimaryResolution pending : pendingResolutions)
+        PendingPrimaryResolution pending;
+        while ((pending = pendingResolutions.pollFirst()) != null)
         {
-            try
-            {
-                recordPrimaryResolution(pending.keys, pending.outputLocations, pending.future.get());
-            }
-            catch (InterruptedException e)
-            {
-                Thread.currentThread().interrupt();
-                throw new IOException("interrupted while resolving primary rows during tag-aware compaction", e);
-            }
-            catch (ExecutionException e)
-            {
-                Throwable cause = e.getCause();
-                if (cause instanceof IOException)
-                {
-                    throw (IOException) cause;
-                }
-                throw new IOException("failed to resolve primary rows during tag-aware compaction", cause);
-            }
+            awaitOnePrimaryResolution(pending);
         }
-        pendingResolutions.clear();
+    }
+
+    private void awaitOnePrimaryResolution(PendingPrimaryResolution pending)
+            throws IOException
+    {
+        try
+        {
+            recordPrimaryResolution(pending.keys, pending.outputLocations, pending.future.get());
+        }
+        catch (InterruptedException e)
+        {
+            Thread.currentThread().interrupt();
+            throw new IOException("interrupted while resolving primary rows during tag-aware compaction", e);
+        }
+        catch (ExecutionException e)
+        {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException)
+            {
+                throw (IOException) cause;
+            }
+            throw new IOException("failed to resolve primary rows during tag-aware compaction", cause);
+        }
     }
 
     private PrimaryResolutionResult resolvePrimaryBatch(List<IndexProto.IndexKey> primaryKeys)

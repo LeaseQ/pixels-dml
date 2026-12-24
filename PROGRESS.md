@@ -1086,3 +1086,16 @@ wall=8.218s、Trino elapsed=6.210s；路由为`executor=MPP`、`exact_eligible=t
 UPDATE范围仍为1,000,000行、id范围`1..1,000,000`。未执行COMPACT、预热、重复、
 并发梯度或限速实验；因此物理tag列在未COMPACT前读到NULL是预期语义，不能把本轮
 解释为1B标签物化完成。完整证据见`RFC_COMPACT_RECOVERY_AND_PHYSICAL_GATE_20261224.md`。
+
+2026-12-25 开始处理COMPACT内存问题，尚未启动正式阶梯实验。确认两个可避免的
+堆对象来源：每个输出task重复对完整tag snapshot做file/row-group分组，以及primary
+resolve把所有future、key列表、输出位置和protobuf响应保留到整个输出结束。当前修复
+在`PixelsTagCompactor`中只构造一次共享分组map，并将source-row resolve改为最多
+`primary-resolve-parallelism`个批次在途，完成后立即释放。保留每行relocation map和
+全量durable tag snapshot的问题仍待下一层处理，不能把本次修复宣称为完整内存解决。
+
+本次定向验证使用JDK 24，本地Maven reactor编译成功，4个CLI测试类共8项测试全部通过：
+`PixelsTagCompactorSnapshotTest`、`PixelsTagCompactorRelocationTest`、
+`CompactExecutorIndexRelocationTest`、`CompactExecutorPublicationTest`。
+尚未在cds20启动DML或COMPACT。首个1M内存门禁的保守配置和证据要求见
+`RFC_COMPACTION_MEMORY_BOUND_20261225.md`；现有3个用户源码改动保持未触碰。
