@@ -267,6 +267,42 @@ public class CompactExecutor implements CommandExecutor
         ConcurrentLinkedQueue<CompactionResult> compactionResults = new ConcurrentLinkedQueue<>();
         List<Future<?>> compactionTasks = new ArrayList<>();
         int targetPathId = 0;
+        final boolean streamTagPublish = useTagCompactor && Boolean.parseBoolean(
+                System.getProperty("pixels.compact.stream-publish", "false"));
+        final long cleanupAt = getRetireDeadline(configFactory);
+        final MetadataPublication metadataPublication = new MetadataPublication()
+        {
+            @Override
+            public void addFiles(List<File> files) throws MetadataException
+            {
+                if (!metadataService.addFiles(files))
+                {
+                    throw new MetadataException("failed to add compact files to metadata");
+                }
+            }
+
+            @Override
+            public long getFileId(String filePath) throws MetadataException
+            {
+                return metadataService.getFileId(filePath);
+            }
+
+            @Override
+            public void deleteFiles(List<Long> fileIds) throws MetadataException
+            {
+                if (!metadataService.deleteFiles(fileIds))
+                {
+                    throw new MetadataException("failed to roll back compact files from metadata");
+                }
+            }
+
+            @Override
+            public void atomicSwapFiles(long newFileId, List<Long> oldFileIds, long deadline)
+                    throws MetadataException
+            {
+                metadataService.atomicSwapFiles(newFileId, oldFileIds, deadline);
+            }
+        };
 
         // Issue #1305: iterate over each virtualNodeId group independently to preserve
         // the monotonicity invariants required by Storage GC.
@@ -420,11 +456,23 @@ public class CompactExecutor implements CommandExecutor
                         compactFile.setMinRowId(minRowId);
                         compactFile.setMaxRowId(maxRowId);
                     }
-                    compactionResults.offer(new CompactionResult(
+                    CompactionResult result = new CompactionResult(
                             compactFile, finalTargetPath, finalOldFileIds,
                             relocatedLocations, primaryKeysByRowId,
                             primaryResolveRowCount, primaryResolveRpcCount, primaryResolveNanos,
-                            System.nanoTime() - rewriteStartNanos));
+                            System.nanoTime() - rewriteStartNanos);
+                    if (streamTagPublish)
+                    {
+                        // Publish one finished output before the next task can
+                        // retain another relocation map. This keeps 1B-row
+                        // tag-aware compaction bounded without changing the
+                        // normal all-results publish path.
+                        publishCompactionResults(List.of(result), indexService, primaryTableId,
+                                primaryIndexId, metadataPublication, cleanupAt);
+                        relocatedLocations.clear();
+                        primaryKeysByRowId.clear();
+                    }
+                    compactionResults.offer(result);
                     System.out.println("Compact file '" + finalTargetFilePath + "' is built in " +
                             ((System.currentTimeMillis() - threadStart) / 1000.0) + "s");
                     return null;
@@ -446,47 +494,13 @@ public class CompactExecutor implements CommandExecutor
                 " worker_ms=" + workerNanos / 1_000_000.0 +
                 " non_resolve_worker_ms=" + Math.max(0L, workerNanos - resolveNanos) / 1_000_000.0 +
                 " worker_wall_ms=" + workerWallNanos / 1_000_000.0);
-        long cleanupAt = getRetireDeadline(configFactory);
-        MetadataPublication metadataPublication = new MetadataPublication()
-        {
-            @Override
-            public void addFiles(List<File> files) throws MetadataException
-            {
-                if (!metadataService.addFiles(files))
-                {
-                    throw new MetadataException("failed to add compact files to metadata");
-                }
-            }
-
-            @Override
-            public long getFileId(String filePath) throws MetadataException
-            {
-                return metadataService.getFileId(filePath);
-            }
-
-            @Override
-            public void deleteFiles(List<Long> fileIds) throws MetadataException
-            {
-                if (!metadataService.deleteFiles(fileIds))
-                {
-                    throw new MetadataException("failed to roll back compact files from metadata");
-                }
-            }
-
-            @Override
-            public void atomicSwapFiles(long newFileId, List<Long> oldFileIds, long deadline)
-                    throws MetadataException
-            {
-                metadataService.atomicSwapFiles(newFileId, oldFileIds, deadline);
-            }
-        };
         long publishStartNanos = System.nanoTime();
-        if (useTagCompactor)
+        if (useTagCompactor && !streamTagPublish)
         {
             publishCompactionResults(results, indexService, primaryTableId, primaryIndexId,
                     metadataPublication, cleanupAt);
         }
-        else
+        else if (!useTagCompactor)
         {
             publishCompactionResults(results, metadataPublication, cleanupAt);
         }
