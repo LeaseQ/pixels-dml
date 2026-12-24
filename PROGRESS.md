@@ -1066,3 +1066,23 @@ catalog 证据。对 `baseline_1b.base_null_1b` 重新调用 Retina 可见性补
 `Protocol message contained an invalid tag (zero)`，并报告 ordered 文件无法取得 file
 id。因此此前恢复阶段的精确行数不能沿用为当前证据；正式基线仍未开始。隔离/重建这些
 文件或正式表元数据会改变基线，等待明确决策后再做。
+
+2026-12-24 随后完成正式1B DML首轮基线。先恢复隔离runtime中被错误标记为
+`RETIRED`的基线metadata并通过可见性重建，确认严格NULL基础表为
+`1,000,000,000`行、id范围`1..1,000,000,000`。因原`insert_src_1m_20261224`
+为空且物理文件为零字节，INSERT改用确定性的直接`INSERT ... SELECT`：100个
+shard×10,000行，显式68列，追加id`1,000,000,001..1,001,000,000`，30个type
+和30个para标签均非NULL。成功query为`20261224_182334_00121_5i88v`，返回
+1,000,000行，client wall=17.777s、Trino elapsed=14.605s；指标为
+`primary_rpc_count=5`、`primary_put_wall_ms=9088.401`、`index_finish_ms=9965.918`、
+`publish_total_ms=129.313`。写后总行数为1,001,000,000，新增范围正好1,000,000行，
+新增范围30个type+30个para列空单元格总数均为0，`tag_1_type`基数为100。
+
+随后仅执行一次首轮UPDATE：
+`SET tag_1_type='BASELINE', tag_1_para=DECIMAL '3.1400' WHERE id BETWEEN 1 AND 1000000`。
+query=`20261224_182725_00127_5i88v`，返回`UPDATE: 1000000 rows`，client
+wall=8.218s、Trino elapsed=6.210s；路由为`executor=MPP`、`exact_eligible=true`、
+`primary_key_count=1`、`rpc_count=1`，connector total=6064.612ms。
+UPDATE范围仍为1,000,000行、id范围`1..1,000,000`。未执行COMPACT、预热、重复、
+并发梯度或限速实验；因此物理tag列在未COMPACT前读到NULL是预期语义，不能把本轮
+解释为1B标签物化完成。完整证据见`RFC_COMPACT_RECOVERY_AND_PHYSICAL_GATE_20261224.md`。

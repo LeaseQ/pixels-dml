@@ -269,3 +269,67 @@ physical state fails the point-read gate. No file was deleted or overwritten in
 this recheck. Moving/quarantining the zero-byte and unregistered files, or
 rebuilding the formal table metadata, is a baseline-changing repair and needs
 an explicit decision before execution.
+
+## Follow-up: accepted INSERT and UPDATE baselines
+
+After the above recheck, the isolated runtime was repaired without touching the
+shared coordinator, worker, or Retina. The retired benchmark metadata was
+restored, visibility was rebuilt, and the base gate passed again:
+
+```text
+count=1,000,000,000, min=1, max=1,000,000,000
+appended_range_rows=0, tag_1_type_nulls=0, tag_30_para_nulls=0
+```
+
+The previous `insert_src_1m_20261224` table was empty and its physical files
+were zero bytes, so it was not used as an input. The accepted INSERT used a
+deterministic direct `INSERT ... SELECT` with 100 shards of 10,000 rows,
+explicitly listing all 68 target columns. It appended ids
+`1,000,000,001..1,001,000,000`; all 30 type and all 30 para tag columns were
+non-NULL, with `tag_N_type=concat('T', mod(id,100))` and deterministic decimal
+parameters. The accepted query was:
+
+```text
+20261224_182334_00121_5i88v
+rows=1,000,000
+client_wall=17.777s
+Trino_elapsed=14.605s
+```
+
+The INSERT metrics were `primary_rpc_count=5`,
+`primary_put_wall_ms=9088.401`, `index_finish_ms=9965.918`,
+`writer_close_ms=330.705`, and `publish_total_ms=129.313`. Post-write
+validation returned `total_rows=1,001,000,000`,
+`inserted_rows=1,000,000`, `min_id=1`, `max_id=1,001,000,000`, and zero NULL
+cells across all 30 type and 30 para columns in the appended range; the
+observed `tag_1_type` cardinality was 100.
+
+The first UPDATE baseline then ran exactly once:
+
+```sql
+UPDATE pixels.baseline_1b.base_null_1b
+SET tag_1_type='BASELINE', tag_1_para=DECIMAL '3.1400'
+WHERE id BETWEEN 1 AND 1000000
+```
+
+It returned `UPDATE: 1000000 rows`, with client wall `8.218s` and accepted
+query `20261224_182725_00127_5i88v` (`Trino_elapsed=6.210s`). The connector
+metric was `rows=1000000`, `exact_eligible=true`,
+`primary_key_count=1`, `rpc_count=1`, `request_bytes=10000065`,
+`primary_key_resolve_ms=4853.039`, `rpc_ms=892.524`, and `total_ms=6064.612`.
+The range remained exactly 1,000,000 rows with min/max `1/1,000,000`.
+
+The direct post-UPDATE physical read reports zero `BASELINE` values in the two
+tag columns. This is expected before COMPACT: UPDATE records the tag in the
+tag/index path, while the original physical data columns remain NULL until a
+successful physical materialization. No COMPACT, warm-up, repeat, concurrency,
+or rate-limit experiment was run in this baseline turn. The earlier physical
+gate remains open and blocked by the unresolved full-table compaction/recovery
+path; these INSERT/UPDATE numbers must not be presented as a tag-materialized
+1B COMPACT result.
+
+The final isolated runtime also required two deployment-only repairs: the
+matching `MainIndex.class` was compiled into the temporary class overlay to
+remove a `NoSuchMethodError`, and the isolated daemons/CLI were restarted with
+the JDK 23 `java.nio` and `sun.nio.ch` module opens. These changes were not
+source changes in this commit and the shared services were not restarted.
