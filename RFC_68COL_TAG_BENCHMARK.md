@@ -390,6 +390,68 @@ read and UPDATE paths are now verified, but automatic checkpoint restoration
 without manual metadata repair remains an environment/recovery item for the
 next clean-runtime test.
 
+## 1B clean-runtime E2E run on cds20 (2026-12-24)
+
+This run was executed against the isolated runtime on `10.77.110.36` after
+fetching the remote progress file at commit `74c22691260faff2a51a2542e4ad4f0c41f44025`
+(`PROGRESS.md` blob `4eb18ea7a1dfe5a0d356e76c7c41e747d0efb5cd`). The base table is
+`pixels.baseline_1b.base_null_1b`, generated from the supplied 68-column
+fixture. It was loaded by 128 shards and passed the strict gate:
+
+```text
+rows=1,000,000,000; min_id=1; max_id=1,000,000,000
+all 60 tag columns: count(non-null)=0
+10 disjoint 100M ranges: count(distinct id)=100,000,000 each
+STRICT_VALIDATION_END=2026-12-24T05:23:09+00:00 RC=0
+```
+
+### Table-to-table INSERT
+
+The source table `pixels.baseline_1b.insert_src_1m_20261224` was created with
+the same 68-column schema and a single root `paths` URI, allowing the connector
+to register its writable ordered/compact layout. It contains one million rows
+with IDs `1,000,000,001..1,001,000,000` and SQL-NULL tags. The source
+materialization query was `20261224_055601_00026_5i88v`; the target append was
+`20261224_055711_00028_5i88v`:
+
+```text
+INSERT: 1,000,000 rows
+SQL wall: 9.971 s
+rate: approximately 100,290 rows/s
+PIXELS_INSERT_INDEX_METRIC: primary_rpc_count=5
+target after append: 1,001,000,000 rows; appended=1,000,000
+```
+
+The result is a valid end-to-end table-to-table INSERT measurement, but it is
+below the several-hundred-thousand-row/s objective. The primary-index phase is
+the visible cost in this run; it must be optimized only after preserving the
+row/range and tag correctness gates.
+
+### Exact UPDATE and fallback control
+
+The following three statements were run on disjoint ID ranges of the same 1B
+target. UPDATE timing excludes COMPACT timing.
+
+| Query | Shape | Rows | SQL wall | Connector metric | Result |
+|---|---|---:|---:|---|---|
+| `20261224_055909_00030_5i88v` | exact PK range | 100,000 | 3.630 s | `exact_eligible=true`, `rpc_count=1`, `total_ms=1590.515` | success |
+| `20261224_055913_00031_5i88v` | exact PK range | 1,000,000 | 6.007 s | `exact_eligible=true`, `rpc_count=1`, `total_ms=4104.574` | success |
+| `20261224_055919_00032_5i88v` | PK range plus `tag_1_type IS NULL` | 1,000,000 | 39.129 s until failure | `begin_merge path=merge_fallback` | failed at 48GB node memory limit |
+
+The fallback failure is diagnostic rather than a throughput sample: Trino's
+`ScanFilterAndProject` reached `47.97GB` and exceeded the `48GB` per-node
+limit. It reproduces the handoff's distinction between the batched exact path
+and the row-wise merge fallback. The exact 1M UPDATE rate is approximately
+`166,470 rows/s` by SQL wall time; its connector-internal batched path is
+approximately `243,627 rows/s` by `total_ms`.
+
+The independent COMPACT of the 1B target was then launched with CLI
+`COMPACT -s baseline_1b -t base_null_1b -n no -c 16` at
+`2026-12-24T06:06:52+00:00`. At the time this RFC entry was prepared it was
+still running, so no materialized-tag or restart claim is made yet. Those
+claims will be added only after the CLI exits successfully and post-COMPACT
+SELECT plus restart checks pass.
+
 ## Acceptance rules
 
 The benchmark is considered valid only if all of the following are true:
