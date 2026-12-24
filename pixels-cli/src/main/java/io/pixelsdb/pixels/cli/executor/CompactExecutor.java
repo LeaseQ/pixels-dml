@@ -116,6 +116,12 @@ public class CompactExecutor implements CommandExecutor
 
         // get input file paths
         ConfigFactory configFactory = ConfigFactory.Instance();
+        // Tag-aware compaction retains source-row relocation state until the
+        // output file is published.  Allow large 1B rewrites to bound that
+        // state per task instead of forcing the metadata layout's full block
+        // size when the relocation map would exceed heap.
+        int configuredInputFilesPerOutput = Math.max(1,
+                Integer.getInteger("pixels.compact.input-files-per-output", numRowGroupInBlock));
         Main.validateOrderedOrCompactPaths(layout.getOrderedPathUris());
         Main.validateOrderedOrCompactPaths(layout.getCompactPathUris());
         // PIXELS-399: it is not a problem if the order or compact path contains multiple directories
@@ -287,7 +293,8 @@ public class CompactExecutor implements CommandExecutor
                  */
                 // Issue #1305: use local batchSize/batchLayout instead of mutating
                 // numRowGroupInBlock/compactLayout, so they stay unchanged across batches and groups.
-                int batchSize = Math.min(numRowGroupInBlock, groupSize - i);
+                int batchSize = Math.min(Math.min(numRowGroupInBlock, configuredInputFilesPerOutput),
+                        groupSize - i);
                 CompactLayout batchLayout = (batchSize < numRowGroupInBlock)
                         ? CompactLayout.buildPure(batchSize, numColumn)
                         : compactLayout;
