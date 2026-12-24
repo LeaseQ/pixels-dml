@@ -50,7 +50,48 @@ Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
 BUILD SUCCESS
 ```
 
-No remote DML or COMPACT was launched for this change.
+## 1M staged gate result
+
+The first isolated 1M stage was executed after the local validation above.
+The three fresh targets were:
+
+```text
+pixels.baseline_1b.insert_null_1m_20261225
+pixels.baseline_1b.insert_tagged_1m_20261225
+pixels.baseline_1b.insert_then_update_1m_20261225
+```
+
+All targets used an independent single-root `file` path, the 68-column schema,
+`pk='id'`, and `pk_scheme='rocksdb'`. The generated IDs were `1..1,000,000`
+with the same deterministic base columns in all three arms.
+
+```text
+INSERT_NULL_1M:       1,000,000 rows; 7.693 s client wall; 4.904 s Trino
+INSERT_TAGGED_1M:     1,000,000 rows; 7.596 s client wall; 4.815 s Trino
+NULL clone preparation for UPDATE arm: 1,000,000 rows; 6.925 s client wall
+UPDATE SQL:           1,000,000 rows; 11.777 s client wall; 9.103 s connector total
+```
+
+The NULL arm passed count/distinct/range and NULL checks. The tagged arm passed
+count/distinct/range checks and all 60 tag columns were non-NULL (`60,000,000`
+non-NULL cells). The UPDATE used one statement assigning all 60 tag columns to
+fixed non-NULL values, reported `exact_eligible=true`, and issued exactly one
+Tag Index RPC. The NULL clone preparation is excluded from the UPDATE metric.
+
+The first COMPACT attempt was rejected as an environment failure: the isolated
+Retina lost its etcd lease and the CLI received gRPC `UNAVAILABLE`. After
+restarting only that isolated Retina, the second attempt reached the server-side
+tag snapshot path. `PixelsTagIndex.entries()` materialized the entire 60-column
+snapshot before streaming it. The isolated Retina RSS grew from about 2.6 GiB
+after recovery to about 32 GiB while building the snapshot; no physical output
+was published. The attempt was stopped before OOM and is not a successful
+`INSERT_THEN_UPDATE_1M` result.
+
+This identifies the next memory layer: the IndexServer-side tag snapshot itself
+is unbounded. The client-side bounded changes in this RFC are necessary but not
+sufficient for the 30-group-tag workload. No 10M/100M/1B stage is accepted until
+the server-side snapshot has a bounded/streaming implementation and the 1M
+UPDATE -> COMPACT -> physical readback gate passes.
 
 ## First 1M memory-gate configuration
 
@@ -68,6 +109,8 @@ Retina JVM: -Xmx32G -XX:+UseG1GC -XX:InitiatingHeapOccupancyPercent=35 -XX:+Exit
 JAVA_TOOL_OPTIONS=--add-opens=java.base/java.nio=ALL-UNNAMED --add-opens=java.base/sun.nio.ch=ALL-UNNAMED
 ```
 
-The first formal 1M stage will only begin after the isolated runtime is
-confirmed healthy. It must record CLI/Retina RSS, GC/OOM evidence, source rows,
-physical output count, publish count, and complete tag readback separately.
+The actual run used CLI `-Xmx32G`; the isolated Retina initially used `-Xmx32G`
+and was later restarted with `-Xmx64G` for recovery. The run recorded CLI and
+Retina RSS, the exact route/RPC evidence, and the environment failure. The next
+gate must additionally record physical output count, publish count, and complete
+tag readback after the server-side snapshot fix.

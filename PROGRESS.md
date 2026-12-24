@@ -1099,3 +1099,21 @@ resolve把所有future、key列表、输出位置和protobuf响应保留到整�
 `CompactExecutorIndexRelocationTest`、`CompactExecutorPublicationTest`。
 尚未在cds20启动DML或COMPACT。首个1M内存门禁的保守配置和证据要求见
 `RFC_COMPACTION_MEMORY_BOUND_20261225.md`；现有3个用户源码改动保持未触碰。
+
+2026-12-25 完成首轮隔离1M阶段的INSERT/UPDATE门禁。新建三张独立单根、完整68列、
+`pk='id'`、`pk_scheme='rocksdb'`目标：`insert_null_1m_20261225`、
+`insert_tagged_1m_20261225`、`insert_then_update_1m_20261225`。NULL INSERT返回
+1,000,000行，client wall=7.693s、Trino elapsed=4.904s，并通过1..1,000,000、
+distinct和60列NULL校验；带标签INSERT返回1,000,000行，client wall=7.596s、
+Trino elapsed=4.815s，60列合计60,000,000个非NULL单元并通过校验。UPDATE副本由
+已验收NULL表复制，准备耗时6.925s不计入UPDATE主指标；随后单条SQL一次更新全部
+60列，返回1,000,000行，client wall=11.777s，日志确认`exact_eligible=true`、
+`rpc_count=1`、connector total=9.103s。动态按id生成标签的尝试明确走了
+`merge_fallback`，已取消且校验副本仍全NULL，不纳入基线。
+
+同一UPDATE副本的COMPACT首尝试因隔离Retina丢失etcd lease而失败，第二次在仅重启
+隔离Retina后进入IndexServer标签快照路径。`PixelsTagIndex.entries()`会先把30组标签
+的全量60M关联聚成内存快照再流式返回；Retina RSS从恢复后的约2.6GiB增长到约32GiB，
+未发布物理输出，已在OOM前停止。故`INSERT_THEN_UPDATE_1M`尚未通过完整物化门禁，
+不能进入10M；下一步优先修复服务端有界/流式tag snapshot，并保持当前客户端内存修复。
+首轮结果和配置、失败证据已写入`RFC_COMPACTION_MEMORY_BOUND_20261225.md`。
