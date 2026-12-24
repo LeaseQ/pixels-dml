@@ -236,3 +236,36 @@ There were no OOM, ABI, or compaction exceptions; Retina RSS was about 35GB and
 CLI RSS about 8GB. The run remains active. Full materialization, exact
 `count/distinct/min/max`, representative tag readback, and restart/recovery
 readback are still required before claiming the 1B E2E gate.
+
+## Follow-up: current physical-gate recheck remains blocked
+
+After the prior compaction/recovery attempts, the isolated etcd data file
+crashed in bbolt recovery. The original `etcd-data` directory was left intact;
+an isolated copy was opened with `--force-new-cluster` on the expected client
+port `127.0.0.1:22389`. The recovered keyspace only contained the Retina
+recovery-checkpoint pointer, so the clean coordinator/worker/Retina processes
+were not treated as proof of a healthy catalog.
+
+The normal Retina visibility RPC was retried against the formal baseline table.
+It accepted 1,973 files and rejected one newly generated compact file with
+error 10804. This is not sufficient to establish a complete visibility map.
+The physical directory then measured 2,586 `.pxl` files: 2,321 ordered and 265
+compact, including 205 zero-byte files (144 ordered and 61 compact). The
+physical count and the files returned by the metadata service therefore do not
+agree.
+
+A single-row Trino read was attempted before any DML:
+
+```text
+Query 20261224_171541_00088_5i88v failed: create Pixels reader error
+Pixels file read failed: Protocol message contained an invalid tag (zero)
+Failed to get file id for file .../cds20_20261224040858_14_5_ordered.pxl
+```
+
+The query failed in about 3.2 seconds while planning/scheduling splits, so no
+`INSERT` or `UPDATE` baseline was started. The existing exact count reported by
+an earlier recovery pass must not be reused as current evidence: the present
+physical state fails the point-read gate. No file was deleted or overwritten in
+this recheck. Moving/quarantining the zero-byte and unregistered files, or
+rebuilding the formal table metadata, is a baseline-changing repair and needs
+an explicit decision before execution.

@@ -1054,3 +1054,15 @@ v4先经历约22分钟的1B标签RocksDB冷启动（本地RocksDB约18GiB，Reti
 最新检查点为54个publish、54次主索引迁移、183个物理文件（含此前保留文件），错误数为0，
 Retina RSS约35GB，CLI RSS约8GB。当前仍未通过全量物化、精确行数/distinct/min/max、
 代表性tag读回和重启恢复五道门禁，因此不宣称1B E2E完成。
+
+2026-12-24 接手复核并暂停 DML 基线：原 etcd 数据目录保持不动，使用隔离副本在
+127.0.0.1:22389 恢复服务；该副本当前只含 recovery checkpoint 指针，不能作为完整
+catalog 证据。对 `baseline_1b.base_null_1b` 重新调用 Retina 可见性补齐，接受1,973个
+文件、拒绝1个新 compact 文件。物理目录盘点为2,586个`.pxl`（ordered 2,321、compact
+265），其中205个为零字节（ordered 144、compact 61），与 metadata 文件集合不一致。
+
+随后只做了一个点读，不启动 INSERT/UPDATE：Trino query
+`20261224_171541_00088_5i88v` 在约3.2秒后失败，日志报告
+`Protocol message contained an invalid tag (zero)`，并报告 ordered 文件无法取得 file
+id。因此此前恢复阶段的精确行数不能沿用为当前证据；正式基线仍未开始。隔离/重建这些
+文件或正式表元数据会改变基线，等待明确决策后再做。
