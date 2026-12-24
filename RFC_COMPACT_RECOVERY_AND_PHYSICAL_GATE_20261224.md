@@ -91,3 +91,38 @@ files” to actual physical work. The earlier `outputs=0` result must therefore
 not be used to judge the resolver optimization or the compactor's physical
 path. The remaining long pole is the physical rewrite under concurrent primary
 resolution; its final stage metrics will determine the next optimization.
+
+## Follow-up: candidate deployment and relocation-map ownership
+
+The first bounded retries exposed two experimental-runner issues before any
+publish could be claimed:
+
+- The class overlay was initially copied flat instead of under
+  `io/pixelsdb/pixels/cli/executor`, so the jar's original executor was being
+  loaded. The corrected overlay was verified with `javap`; logs then showed
+  the configured 1/2/4 input-file batches.
+- The candidate source had changed `getRelocatedLocations()` to transfer map
+  ownership directly, but the remote compiled class was stale and still called
+  `Map.copyOf`. A thread dump showed all workers spending minutes in that copy.
+  The latest `PixelsTagCompactor` and `PixelsTagCompactionUpdateMap` were
+  recompiled and the overlay bytecode now returns the field directly.
+
+With the corrected classes, `-c 4`, four input files per output and relocation
+parallelism 4 reached about 22.6GB RSS on a 24GB heap, so it was stopped before
+publish. The current long-running configuration is:
+
+```text
+-c 2
+-Xmx24G
+-Dpixels.compact.primary-resolve-parallelism=4
+-Dpixels.compact.primary-relocate-parallelism=4
+-Dpixels.compact.input-files-per-output=2
+-Dpixels.compact.stream-publish=true
+```
+
+At the latest checkpoint it had produced 38 physical candidate files, emitted
+73 source row metrics, used about 12GB RSS, and had no OOM. It had not yet
+reached the first stream publish metric. The temporary files from stopped
+pre-publish attempts were removed; ordered source files and retained partial
+backups were not deleted. This is still an active physical-gate run, not a
+correctness or throughput result.

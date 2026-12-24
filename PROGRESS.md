@@ -981,3 +981,16 @@ row metric。此时不提前宣称publish、1B tag物化或吞吐结论；待进
 resolver并发8、每输出1个源文件的 bounded retry；结合按文件/row group分组的标签更新
 查找和4096行读取批次，首个检查点为88个源文件级 metric、96个输出、4.25GB，RSS约
 27GB且无 OOM。该任务仍在运行，publish、全量读回和重启恢复门禁尚未宣称通过。
+
+2026-12-24 继续修正候选运行时部署并定位物理 compaction 的内存/长尾问题。此前把
+编译 class 平铺在 overlay 根目录，实际仍加载 jar 内旧类；修正为完整包路径后，日志
+明确显示 `input-files-per-output=1/2/4` 已生效。随后 thread dump 发现远端旧版
+`PixelsTagCompactor.getRelocatedLocations()` 仍执行 `Map.copyOf`，4 个 worker 会在
+完成重写后复制数百万条 relocation map。重新传输并编译最新 `PixelsTagCompactor` 后，
+bytecode 已验证为直接返回 map 所有权，避免这次额外复制。
+
+修正版 `-c 4`、每批4文件、relocation并发4 在第一批时 RSS 达约22.6GB，停止于
+publish前；切换到当前长跑配置：`-c 2`、每批2文件、resolver并发4、relocation并发4、
+`-Xmx24G`、`stream-publish=true`。最新检查点为38个候选输出、73个 row metric、RSS
+约12GB、无 OOM；尚未产生首个 publish 指标，因此仍不宣称物理物化、吞吐或最终正确性。
+此前未 publish 的孤儿物理文件已清理，ordered 源数据和正式 partial backup 均保留。
