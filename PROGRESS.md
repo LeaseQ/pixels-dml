@@ -1117,3 +1117,16 @@ Trino elapsed=4.815s，60列合计60,000,000个非NULL单元并通过校验。UP
 未发布物理输出，已在OOM前停止。故`INSERT_THEN_UPDATE_1M`尚未通过完整物化门禁，
 不能进入10M；下一步优先修复服务端有界/流式tag snapshot，并保持当前客户端内存修复。
 首轮结果和配置、失败证据已写入`RFC_COMPACTION_MEMORY_BOUND_20261225.md`。
+
+2026-12-25 隔离部署服务端 Tag Index 流式修复：`PixelsTagIndex.entries()` 的全表快照
+替换为按标签列逐列保留最新值并立即输出，`IndexServiceImpl.streamTagIndexEntries` 的
+RPC chunk 格式不变；补充标签值变更时的最新版本单测。`PixelsTagIndexTest` 9/9 通过，
+daemon shaded jar SHA256=`c59a5bf57681ff3c6d7527c0def9fec6f082a705ac7572f78047d0e673ff3e98`。
+
+同一 `insert_then_update_1m_20261225` 副本重试已通过 Tag Index 快照和主键解析：
+`tag_entries=2`、`tagged_rows=1000000`、`resolve_rows=1000000`、
+`resolve_rpc_count=62`、`resolve_ms=6689.647995`；隔离 Retina RSS 约22.3GiB后稳定，
+CLI RSS约6.9GiB。随后仍停在既有 `CompactExecutor.java:230` 逐文件
+`MetadataService.getFileType()` 前置过滤，约11.5分钟无物理输出，线程栈确认是等待该RPC，
+已停止CLI但未删除或发布文件。因此服务端快照门禁有正向证据，完整
+`UPDATE -> COMPACT -> physical readback`仍未通过，10M/100M/1B暂不启动。

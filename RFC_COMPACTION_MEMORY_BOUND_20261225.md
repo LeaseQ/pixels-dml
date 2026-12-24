@@ -114,3 +114,44 @@ and was later restarted with `-Xmx64G` for recovery. The run recorded CLI and
 Retina RSS, the exact route/RPC evidence, and the environment failure. The next
 gate must additionally record physical output count, publish count, and complete
 tag readback after the server-side snapshot fix.
+
+## Server-side stream retry (2026-12-25)
+
+The server-side cause was confirmed in `PixelsTagIndex.entries()`: it retained a
+table-wide latest-value map for all tag columns before `IndexServiceImpl` could
+send the stream. The fix adds `forEachEntry`, which retains only one tag column's
+latest primary-key map at a time and emits the resolved tag groups immediately.
+The latest-value rule is preserved when a row changes from one tag value to
+another within the same column. `streamTagIndexEntries` now consumes this
+bounded iterator without changing the RPC chunk format.
+
+Local validation: `PixelsTagIndexTest`, 9 tests passed, including the changed-tag
+latest-version case. The daemon shaded jar was built with Java 24 after skipping
+the unrelated local Antrun native task (`-Dmaven.antrun.skip=true`); the remote
+SHA256 is
+`c59a5bf57681ff3c6d7527c0def9fec6f082a705ac7572f78047d0e673ff3e98`.
+
+The jar and the classpath-first `IndexServiceImpl` overlay were deployed only to
+the isolated Retina runtime. On the same accepted `insert_then_update_1m_20261225`
+clone, the retry reached the tag snapshot and primary resolution successfully:
+
+```text
+tag_entries=2
+tagged_rows=1000000
+resolve_rows=1000000
+resolve_rpc_count=62
+resolve_ms=6689.647995
+```
+
+During this phase the isolated Retina RSS rose to about 22.3 GiB and then
+stabilized; the CLI RSS reached about 6.9 GiB. This is materially different from
+the previous table-wide snapshot attempt, which reached about 32 GiB before it
+was stopped, but it is not a complete memory proof because the client still
+retains its durable snapshot and JVM RSS is not a live-heap measurement.
+
+The retry did not reach physical rewrite or publication. The CLI then remained
+for about 11.5 minutes in the existing sequential source-file filter at
+`CompactExecutor.java:230`, waiting on `MetadataService.getFileType()`; a thread
+dump confirmed the blocking RPC. It was stopped without deleting or publishing
+files. Therefore the 1M `UPDATE -> COMPACT -> physical readback` gate remains
+unaccepted, and no 10M/100M/1B stage starts from this result.

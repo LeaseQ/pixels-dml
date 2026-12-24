@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.function.Consumer;
 
 import static java.util.Objects.requireNonNull;
 
@@ -639,6 +640,65 @@ public final class PixelsTagIndex implements Closeable
                     .add(entry.getKey().primaryKey());
         }
         return grouped.values().stream().map(TagEntryBuilder::build).collect(Collectors.toList());
+    }
+
+    /** Visit one tag column at a time without retaining the table-wide snapshot. */
+    public synchronized void forEachEntry(Consumer<Entry> consumer)
+    {
+        requireNonNull(consumer, "consumer is null");
+        String currentColumn = null;
+        Map<ByteBuffer, LatestValue> latestByPrimaryKey = new LinkedHashMap<>();
+        try (RocksIterator iterator = columnFamilyHandle == null
+                ? rocksDB.newIterator()
+                : rocksDB.newIterator(columnFamilyHandle))
+        {
+            iterator.seekToFirst();
+            while (iterator.isValid())
+            {
+                VersionedKey versionedKey = decodeVersionedKey(iterator.key());
+                String columnName = TagIndexKeyCodec.columnName(versionedKey.tag());
+                if (currentColumn != null && !currentColumn.equals(columnName))
+                {
+                    emitColumnEntries(consumer, latestByPrimaryKey);
+                    latestByPrimaryKey.clear();
+                }
+                if (currentColumn == null || !currentColumn.equals(columnName))
+                {
+                    currentColumn = columnName;
+                }
+                for (byte[] primaryKey : PixelsTagIndexCodec.decode(iterator.value()))
+                {
+                    ByteBuffer key = ByteBuffer.wrap(primaryKey.clone());
+                    LatestValue previous = latestByPrimaryKey.get(key);
+                    if (previous == null || versionedKey.timestamp() >= previous.timestamp())
+                    {
+                        latestByPrimaryKey.put(key,
+                                new LatestValue(versionedKey.tag(), versionedKey.timestamp()));
+                    }
+                }
+                iterator.next();
+            }
+        }
+        if (currentColumn != null)
+        {
+            emitColumnEntries(consumer, latestByPrimaryKey);
+        }
+    }
+
+    private static void emitColumnEntries(Consumer<Entry> consumer,
+            Map<ByteBuffer, LatestValue> latestByPrimaryKey)
+    {
+        Map<ByteBuffer, TagEntryBuilder> grouped = new LinkedHashMap<>();
+        for (Map.Entry<ByteBuffer, LatestValue> entry : latestByPrimaryKey.entrySet())
+        {
+            LatestValue value = entry.getValue();
+            grouped.computeIfAbsent(ByteBuffer.wrap(value.tag()), ignored ->
+                    new TagEntryBuilder(value.tag())).add(entry.getKey().array());
+        }
+        for (TagEntryBuilder entry : grouped.values())
+        {
+            consumer.accept(entry.build());
+        }
     }
 
     private static final class TagEntryBuilder

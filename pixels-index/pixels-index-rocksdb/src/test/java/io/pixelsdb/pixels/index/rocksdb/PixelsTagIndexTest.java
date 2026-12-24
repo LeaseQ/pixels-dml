@@ -18,7 +18,9 @@ import java.nio.file.Path;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -128,6 +130,33 @@ class PixelsTagIndexTest
         assertArrayEquals(new byte[] {3}, entries.get(0).primaryKeys().get(0));
         assertArrayEquals("vip".getBytes(java.nio.charset.StandardCharsets.UTF_8), entries.get(1).tag());
         assertEquals(2, entries.get(1).primaryKeys().size());
+    }
+
+    @Test
+    void streamsOneTagColumnAtATimeAndKeepsLatestVersion() throws Exception
+    {
+        byte[] tag = TagIndexKeyCodec.encode("tag_1_type", "vip".getBytes());
+        byte[] otherTag = TagIndexKeyCodec.encode("tag_2_type", "gold".getBytes());
+        byte[] oldValue = TagIndexKeyCodec.encode("tag_1_type", "old".getBytes());
+        byte[] newValue = TagIndexKeyCodec.encode("tag_1_type", "new".getBytes());
+        index.appendBatch(List.of(
+                new PixelsTagIndex.VersionedUpdate(tag, 10L, List.of(longKey(1L), longKey(2L))),
+                new PixelsTagIndex.VersionedUpdate(tag, 20L, List.of(longKey(2L), longKey(3L))),
+                new PixelsTagIndex.VersionedUpdate(oldValue, 10L, List.of(longKey(5L))),
+                new PixelsTagIndex.VersionedUpdate(newValue, 20L, List.of(longKey(5L))),
+                new PixelsTagIndex.VersionedUpdate(otherTag, 20L, List.of(longKey(4L)))));
+
+        Map<String, List<byte[]>> streamed = new LinkedHashMap<>();
+        index.forEachEntry(entry -> streamed.put(
+                TagIndexKeyCodec.columnName(entry.tag()) + ":" +
+                        new String(TagIndexKeyCodec.tag(entry.tag())),
+                entry.primaryKeys()));
+
+        assertEquals(3, streamed.size());
+        assertEquals(3, streamed.get("tag_1_type:vip").size());
+        assertEquals(1, streamed.get("tag_1_type:new").size());
+        assertEquals(null, streamed.get("tag_1_type:old"));
+        assertEquals(1, streamed.get("tag_2_type:gold").size());
     }
 
     @Test
