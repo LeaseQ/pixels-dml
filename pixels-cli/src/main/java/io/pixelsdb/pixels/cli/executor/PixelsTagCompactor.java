@@ -65,7 +65,9 @@ import static java.util.Objects.requireNonNull;
 /** Rewrites source Pixels rows while applying the durable label tag index. */
 final class PixelsTagCompactor
 {
-    private static final int READ_BATCH_SIZE = 1024;
+    /** Larger batches reduce per-batch vector and primary-key encoding overhead during physical rewrite. */
+    private static final int READ_BATCH_SIZE = Math.max(1024,
+            Integer.getInteger("pixels.compact.read-batch-size", 4096));
     /** Keep source-row resolution requests bounded for wide or composite primary keys. */
     static final int MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC = 16_384;
     /** Experimental opt-in parallelism for independent tag snapshot and source-row resolutions. */
@@ -84,6 +86,8 @@ final class PixelsTagCompactor
     private final String targetPath;
     private final String tagColumnName;
     private final Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates;
+    /** Updates grouped by physical file and row group to avoid allocating a Location for every source row. */
+    private final Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup;
     private final Map<Long, IndexProto.IndexKey> primaryKeysByRowId;
     private final Map<Long, IndexProto.RowLocation> relocatedLocations = new HashMap<>();
     private final IndexService indexService;
@@ -180,6 +184,7 @@ final class PixelsTagCompactor
         // The snapshot owns an immutable update map.  Reusing it avoids a
         // second million-entry Map.copyOf before compaction starts.
         this.updates = requireNonNull(updates, "updates is null");
+        this.updatesByFileAndRowGroup = groupUpdatesByFileAndRowGroup(this.updates);
         // Tag rows are resolved before the rewrite; source rows are resolved in
         // bounded batches while they are read, so this map must remain mutable
         // until compact() has finished.
@@ -200,6 +205,20 @@ final class PixelsTagCompactor
         this.metadataService = requireNonNull(metadataService, "metadataService is null");
         this.blockSize = blockSize;
         this.replication = replication;
+    }
+
+    private static Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> groupUpdatesByFileAndRowGroup(
+            Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates)
+    {
+        Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> grouped = new HashMap<>();
+        for (Map.Entry<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> entry : updates.entrySet())
+        {
+            PixelsTagCompactionUpdateMap.Location location = entry.getKey();
+            grouped.computeIfAbsent(location.fileId(), ignored -> new HashMap<>())
+                    .computeIfAbsent(location.rowGroupId(), ignored -> new HashMap<>())
+                    .put(location.rowOffset(), entry.getValue());
+        }
+        return grouped;
     }
 
     static PixelsTagCompactor create(
@@ -612,6 +631,9 @@ final class PixelsTagCompactor
                         .rgRange(rowGroupId, 1);
                 PixelsRecordReader recordReader = reader.read(option);
                 int rowOffset = 0;
+                Map<Integer, Map<String, byte[]>> rowGroupUpdates = updatesByFileAndRowGroup
+                        .getOrDefault(sourceFileId, java.util.Collections.emptyMap())
+                        .get(rowGroupId);
                 while (true)
                 {
                     long readStartNanos = System.nanoTime();
@@ -636,8 +658,7 @@ final class PixelsTagCompactor
                         }
                         primaryKeyNanos += System.nanoTime() - primaryKeyStartNanos;
                         long updateStartNanos = System.nanoTime();
-                        applyUpdates(rowBatch, sourceFileId, rowGroupId, rowOffset, tagColumns,
-                                schema);
+                        applyUpdates(rowBatch, rowOffset, tagColumns, schema, rowGroupUpdates);
                         updateNanos += System.nanoTime() - updateStartNanos;
                         attachHiddenColumn(rowBatch);
                         long writerStartNanos = System.nanoTime();
@@ -882,17 +903,18 @@ final class PixelsTagCompactor
 
     private void applyUpdates(
             VectorizedRowBatch rowBatch,
-            long fileId,
-            int rowGroupId,
             int rowOffset,
             Map<String, Integer> tagColumns,
-            TypeDescription schema)
+            TypeDescription schema,
+            Map<Integer, Map<String, byte[]>> rowGroupUpdates)
     {
+        if (rowGroupUpdates == null || rowGroupUpdates.isEmpty())
+        {
+            return;
+        }
         for (int position = 0; position < rowBatch.size; position++)
         {
-            PixelsTagCompactionUpdateMap.Location location =
-                    new PixelsTagCompactionUpdateMap.Location(fileId, rowGroupId, rowOffset + position);
-            Map<String, byte[]> columnUpdates = updates.get(location);
+            Map<String, byte[]> columnUpdates = rowGroupUpdates.get(rowOffset + position);
             if (columnUpdates != null)
             {
                 for (Map.Entry<String, byte[]> update : columnUpdates.entrySet())
