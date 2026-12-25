@@ -386,3 +386,39 @@ warmup, repeat, concurrency-gradient, rate-limit, or new optimization
 experiment is in scope. The 10M physical materialization gate is still active;
 100M and 1B remain paused until compact-only readback confirms 10M rows and
 all 60 tag values.
+
+## 13. 10M bounded tag-stream retry reached physical rewrite memory gate (2026-12-25)
+
+The bounded server-side tag stream completed all 60 logical tag columns on the
+existing `insert_then_update_10m_20261225` table. The temporary server-side
+RocksDB workspace was empty after the collection phase, and the client then
+entered primary-key resolve. The daemon recorded 1,231 resolve batches for
+this run; the final batch contained 5,760 keys and resolved all 5,760. No
+resolve miss or tag-index error was observed.
+
+The client then entered physical rewrite. Its RSS rose from about 18.1 GiB to
+29.9 GiB; `jcmd GC.heap_info` measured approximately 28.7 GiB Java heap used
+with the full 32 GiB heap committed. To avoid an uncontrolled OOM, the exact
+CLI Java process (PID 3117592) was stopped at the safety gate. The Retina
+remained alive at about 15.6 GiB RSS. No physical-output publication,
+relocation-complete metric, or successful compact summary appeared, so this
+run is not an accepted 10M materialization result.
+
+The source table was left intact. A read-only Trino check after stopping
+returned:
+
+```text
+rows=10000000
+distinct_id=10000000
+min_id=1
+max_id=10000000
+tag_1_type IS NULL=10000000
+tag_1_type='BASELINE_1'=0
+```
+
+This proves that no partial compact layout was published. The current gate is
+narrower than the earlier tag-index gate: server-side bounded tag collection
+and primary resolve now pass, while physical rewrite still retains enough
+state to approach the 32 GiB client heap limit. 100M and 1B remain paused;
+the next in-scope engineering step is to bound physical rewrite state without
+changing the agreed experiment semantics.

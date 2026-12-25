@@ -1196,6 +1196,17 @@ UPDATE指标，且不引入第三种INSERT测量。首轮保留1M单标签UPDATE
 compact指标、峰值RSS/堆、文件数/大小和全量读回校验；不开展预热、重复、并发梯度、
 限速或新优化实验。当前10M首轮COMPACT仍在处理第26列，100M/1B保持暂停。
 
+2026-12-25 10M有界标签流首轮已完成60列收集并进入主键resolve；远端日志显示最后一批
+`keys=5760,resolved=5760`，全程未见miss或标签索引异常。随后物理重写阶段的CLI RSS从
+约18.1GiB升至约29.9GiB，`jcmd GC.heap_info`显示Java heap used约28.7GiB、committed
+32GiB；在逼近Xmx前按安全门禁停止CLI PID 3117592，未等待OOM。未出现物理输出发布、
+relocation完成或compact成功指标，临时标签目录已清空，Retina保持健康。
+
+停止后的只读校验仍为`rows=10000000`、`distinct_id=10000000`、`min_id=1`、`max_id=10000000`，
+`tag_1_type IS NULL=10000000`、`tag_1_type='BASELINE_1'=0`，证明原始表完整且没有发布
+部分compact布局。本轮形成“服务端标签流和resolve门禁通过、物理重写内存门禁未通过”的
+失败证据；10M物化未验收，100M/1B继续暂停，下一步只处理物理重写阶段的有界内存问题。
+
 2026-12-25 服务端有界流已提交并推送为 `371ad927`。`PixelsTagIndex` 按逻辑列使用临时
 RocksDB 外排 `(primaryKey, reverseTimestamp)`，再按 `(tag, primaryKey)` 以64K主键分片输出；
 因此保留多次exact UPDATE的最新timestamp语义，同时不在Java堆中保留整列主键Map。
