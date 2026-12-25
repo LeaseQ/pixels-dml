@@ -1260,3 +1260,22 @@ Trino物理回读先暴露出插件主jar内嵌旧Pixels Core导致的Decimal se
 当前阶段状态：1M三条场景均通过，10M的`INSERT_NULL`、`INSERT_TAGGED`和
 `INSERT_THEN_UPDATE`均通过。下一步允许进入100M，但仍不启动1B；后续保持同一口径，
 不开展预热、重复测量、并发梯度、限速或无关新优化实验。
+
+2026-12-25 补充物理重写内存判断与实验机规格记录：
+
+- `30fb7eff` 的10M失败不是标签流或主键解析问题，而是物理重写前
+  `TagUpdateSpill.load(fileId, rowGroupId)` 把整个row group的标签更新一次性
+  反序列化为 `Map<Integer, Map<String, byte[]>>`。`read-batch-size=4096` 只限制
+  读批次，不限制这个map；加载后heap used达到24.36GB。该判断已由 `5e3f42f3`
+  按 `rowOffset / READ_BATCH_SIZE` 分块spill/load的修复以及10M物理重写通过结果验证。
+- 实验机 `cds20` 的记录只明确为80线程主机，没有记录物理内存总量。`Xmx32G` 是
+  CLI进程的Java堆上限，不是机器内存；历史Retina单进程RSS曾约79GiB，只能证明
+  机器物理内存大于该观测值。当前环境连接 `10.77.110.36:22` 超时，无法现场读取。
+  100M启动前应在cds20记录 `free -h`、`/proc/meminfo` 的 `MemTotal` 和 `nproc`，
+  不要根据 `Xmx` 推断机器总内存。
+- 本轮 `Xmx32G`、`-c 1`、`input-files-per-output=1`、resolve/relocate并行度
+  `2/1`、`stream-publish=true` 是内存门禁配置，不是吞吐最优配置：单个任务的
+  row-group更新对象已经足以接近24GB，提高并发会成倍放大工作集；`-c 1`用于先隔离
+  单任务工作集。`5e3f42f3` 后10M物理重写约7GiB RSS/4.6GiB heap，说明有界化有效。
+- 100M前保持同一正确性、内存、磁盘和恢复门禁；不要把调大 `Xmx` 或提高并发当作
+  内存修复。若100M通过后再做吞吐优化，应单独记录内存与并发对照，不混入正式基线。
