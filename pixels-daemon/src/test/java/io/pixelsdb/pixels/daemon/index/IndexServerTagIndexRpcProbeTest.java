@@ -134,7 +134,7 @@ class IndexServerTagIndexRpcProbeTest
     {
         Path config = tempDir.resolve("pixels-probe.properties");
         Files.write(config, List.of(
-                "index.rocksdb.data.path=" + tempDir.resolve("rocksdb"),
+                "index.rocksdb.data.path=" + tempDir.resolve("rocksdb").toString().replace('\\', '/'),
                 "index.server.max.inbound.message.size=67108864"));
         ConfigFactory.Instance().loadProperties(config.toString());
     }

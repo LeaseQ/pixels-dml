@@ -7,6 +7,7 @@ package io.pixelsdb.pixels.index.rocksdb;
 
 import io.pixelsdb.pixels.common.exception.SinglePointIndexException;
 import org.rocksdb.ColumnFamilyHandle;
+import org.rocksdb.Options;
 import org.rocksdb.RocksDB;
 import org.rocksdb.RocksDBException;
 import org.rocksdb.RocksIterator;
@@ -16,15 +17,19 @@ import org.rocksdb.WriteOptions;
 import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import java.util.function.Consumer;
 
 import static java.util.Objects.requireNonNull;
@@ -40,6 +45,8 @@ import static java.util.Objects.requireNonNull;
  */
 public final class PixelsTagIndex implements Closeable
 {
+    private static final int STREAM_SPILL_WRITE_BATCH = 8_192;
+    private static final int STREAM_PRIMARY_KEYS_PER_CHUNK = 65_536;
     private static final int VALUE_CACHE_MAX_ENTRIES = 8192;
     private static final long VALUE_CACHE_MAX_BYTES = 128L * 1024 * 1024;
     private static final byte VERSIONED_KEY_MARKER = 1;
@@ -200,6 +207,13 @@ public final class PixelsTagIndex implements Closeable
             }
             return Collections.unmodifiableList(copies);
         }
+    }
+
+    /** Receives a bounded, latest-value tag entry chunk. */
+    @FunctionalInterface
+    public interface TagEntryChunkConsumer
+    {
+        void accept(String columnName, byte[] tag, List<byte[]> primaryKeys, boolean endOfEntry);
     }
 
     private final RocksDB rocksDB;
@@ -682,6 +696,296 @@ public final class PixelsTagIndex implements Closeable
         if (currentColumn != null)
         {
             emitColumnEntries(consumer, latestByPrimaryKey);
+        }
+    }
+
+    /**
+     * Stream latest tag values without retaining a whole logical column in the
+     * Java heap.  Versioned records are first sorted in a temporary RocksDB by
+     * primary key and reverse timestamp; the newest record for each key is
+     * then copied to a second sorted view keyed by tag and primary key.
+     */
+    public synchronized void forEachLatestEntryChunk(TagEntryChunkConsumer consumer)
+            throws RocksDBException
+    {
+        requireNonNull(consumer, "consumer is null");
+        Path spillRoot = null;
+        LatestTagColumnSpill columnSpill = null;
+        String currentColumn = null;
+        int spillColumnOrdinal = 0;
+        try
+        {
+            spillRoot = Files.createTempDirectory("pixels-tag-latest-");
+            try (RocksIterator iterator = columnFamilyHandle == null
+                    ? rocksDB.newIterator()
+                    : rocksDB.newIterator(columnFamilyHandle))
+            {
+                iterator.seekToFirst();
+                while (iterator.isValid())
+                {
+                    VersionedKey versionedKey = decodeVersionedKey(iterator.key());
+                    String columnName = TagIndexKeyCodec.columnName(versionedKey.tag());
+                    if (currentColumn == null || !currentColumn.equals(columnName))
+                    {
+                        if (columnSpill != null)
+                        {
+                            columnSpill.finish(currentColumn, consumer);
+                            columnSpill.close();
+                        }
+                        currentColumn = columnName;
+                        columnSpill = new LatestTagColumnSpill(spillRoot.resolve(
+                                "column-" + spillColumnOrdinal++));
+                    }
+                    byte[] tag = TagIndexKeyCodec.tag(versionedKey.tag());
+                    for (byte[] primaryKey : PixelsTagIndexCodec.decode(iterator.value()))
+                    {
+                        columnSpill.add(primaryKey, versionedKey.timestamp(), tag);
+                    }
+                    iterator.next();
+                }
+            }
+            if (columnSpill != null)
+            {
+                columnSpill.finish(currentColumn, consumer);
+                columnSpill.close();
+                columnSpill = null;
+            }
+        }
+        catch (IOException e)
+        {
+            RocksDBException failure = new RocksDBException(
+                    "failed to create or clean tag-index spill");
+            failure.initCause(e);
+            throw failure;
+        }
+        finally
+        {
+            if (columnSpill != null)
+            {
+                columnSpill.close();
+            }
+            if (spillRoot != null)
+            {
+                deleteTree(spillRoot);
+            }
+        }
+    }
+
+    private static void deleteTree(Path root)
+    {
+        try (Stream<Path> paths = Files.walk(root))
+        {
+            paths.sorted(Comparator.reverseOrder()).forEach(path -> {
+                try
+                {
+                    Files.deleteIfExists(path);
+                }
+                catch (IOException e)
+                {
+                    System.err.println("failed to delete tag-index spill path: " + path);
+                }
+            });
+        }
+        catch (IOException e)
+        {
+            System.err.println("failed to enumerate tag-index spill path: " + root);
+        }
+    }
+
+    private static byte[] encodeSpillKey(byte[] primaryKey, long timestamp)
+    {
+        return ByteBuffer.allocate(Integer.BYTES + primaryKey.length + Long.BYTES)
+                .putInt(primaryKey.length)
+                .put(primaryKey)
+                // RocksDB compares bytes lexicographically.  This makes the
+                // greatest timestamp sort first for an identical primary key.
+                .putLong((Long.MAX_VALUE - timestamp) ^ Long.MIN_VALUE)
+                .array();
+    }
+
+    private static byte[] encodeSelectedKey(byte[] tag, byte[] primaryKey)
+    {
+        return ByteBuffer.allocate(Integer.BYTES + tag.length + Integer.BYTES + primaryKey.length)
+                .putInt(tag.length)
+                .put(tag)
+                .putInt(primaryKey.length)
+                .put(primaryKey)
+                .array();
+    }
+
+    private static final class LatestTagColumnSpill implements AutoCloseable
+    {
+        private final Path path;
+        private final Options options;
+        private final WriteOptions writeOptions;
+        private final RocksDB raw;
+        private WriteBatch pending = new WriteBatch();
+        private int pendingCount;
+
+        private LatestTagColumnSpill(Path path) throws RocksDBException, IOException
+        {
+            this.path = path;
+            Files.createDirectories(path);
+            this.options = new Options()
+                    .setCreateIfMissing(true)
+                    .setUseFsync(false)
+                    .setWriteBufferSize(64L * 1024 * 1024)
+                    .setMaxWriteBufferNumber(2)
+                    .setMaxBackgroundJobs(2);
+            this.writeOptions = new WriteOptions().setSync(false);
+            this.raw = RocksDB.open(options, path.toString());
+        }
+
+        private void add(byte[] primaryKey, long timestamp, byte[] tag) throws RocksDBException
+        {
+            pending.put(encodeSpillKey(primaryKey, timestamp), tag);
+            pendingCount++;
+            if (pendingCount >= STREAM_SPILL_WRITE_BATCH)
+            {
+                flush();
+            }
+        }
+
+        private void flush() throws RocksDBException
+        {
+            if (pendingCount == 0)
+            {
+                return;
+            }
+            raw.write(writeOptions, pending);
+            pending.close();
+            pending = new WriteBatch();
+            pendingCount = 0;
+        }
+
+        private void finish(String columnName, TagEntryChunkConsumer consumer)
+                throws RocksDBException
+        {
+            flush();
+            emitLatest(columnName, consumer);
+            raw.close();
+        }
+
+        private void emitLatest(String columnName, TagEntryChunkConsumer consumer)
+                throws RocksDBException
+        {
+            Path selectedPath = path.resolveSibling(path.getFileName() + "-selected");
+            try (Options selectedOptions = new Options()
+                    .setCreateIfMissing(true)
+                    .setUseFsync(false)
+                    .setWriteBufferSize(64L * 1024 * 1024)
+                    .setMaxWriteBufferNumber(2)
+                    .setMaxBackgroundJobs(2);
+                 WriteOptions selectedWriteOptions = new WriteOptions().setSync(false);
+                 RocksDB selected = RocksDB.open(selectedOptions, selectedPath.toString());
+                 RocksIterator iterator = openRawIterator())
+            {
+                byte[] currentPrimaryKey = null;
+                byte[] selectedTag = null;
+                WriteBatch selectedBatch = new WriteBatch();
+                int selectedCount = 0;
+                try
+                {
+                    iterator.seekToFirst();
+                    while (iterator.isValid())
+                    {
+                        byte[] rawKey = iterator.key();
+                        int primaryKeyLength = ByteBuffer.wrap(rawKey).getInt();
+                        byte[] primaryKey = Arrays.copyOfRange(rawKey, Integer.BYTES,
+                                Integer.BYTES + primaryKeyLength);
+                        if (currentPrimaryKey == null || !Arrays.equals(currentPrimaryKey, primaryKey))
+                        {
+                            if (currentPrimaryKey != null)
+                            {
+                                selectedBatch.put(encodeSelectedKey(selectedTag, currentPrimaryKey),
+                                        new byte[0]);
+                                selectedCount++;
+                                if (selectedCount >= STREAM_SPILL_WRITE_BATCH)
+                                {
+                                    selected.write(selectedWriteOptions, selectedBatch);
+                                    selectedBatch.close();
+                                    selectedBatch = new WriteBatch();
+                                    selectedCount = 0;
+                                }
+                            }
+                            currentPrimaryKey = primaryKey;
+                            selectedTag = iterator.value();
+                        }
+                        iterator.next();
+                    }
+                    if (currentPrimaryKey != null)
+                    {
+                        selectedBatch.put(encodeSelectedKey(selectedTag, currentPrimaryKey),
+                                new byte[0]);
+                        selectedCount++;
+                    }
+                    if (selectedCount > 0)
+                    {
+                        selected.write(selectedWriteOptions, selectedBatch);
+                    }
+                }
+                finally
+                {
+                    selectedBatch.close();
+                }
+                emitSelected(columnName, consumer, selected);
+            }
+            finally
+            {
+                deleteTree(selectedPath);
+            }
+        }
+
+        private RocksIterator openRawIterator()
+        {
+            return raw.newIterator();
+        }
+
+        private void emitSelected(String columnName, TagEntryChunkConsumer consumer, RocksDB selected)
+        {
+            byte[] currentTag = null;
+            List<byte[]> chunk = new ArrayList<>(STREAM_PRIMARY_KEYS_PER_CHUNK);
+            try (RocksIterator iterator = selected.newIterator())
+            {
+                iterator.seekToFirst();
+                while (iterator.isValid())
+                {
+                    byte[] selectedKey = iterator.key();
+                    ByteBuffer buffer = ByteBuffer.wrap(selectedKey);
+                    int tagLength = buffer.getInt();
+                    byte[] tag = new byte[tagLength];
+                    buffer.get(tag);
+                    int primaryKeyLength = buffer.getInt();
+                    byte[] primaryKey = new byte[primaryKeyLength];
+                    buffer.get(primaryKey);
+                    if (currentTag != null && !Arrays.equals(currentTag, tag))
+                    {
+                        consumer.accept(columnName, currentTag, List.copyOf(chunk), true);
+                        chunk.clear();
+                    }
+                    currentTag = tag;
+                    if (chunk.size() >= STREAM_PRIMARY_KEYS_PER_CHUNK)
+                    {
+                        consumer.accept(columnName, currentTag, List.copyOf(chunk), false);
+                        chunk.clear();
+                    }
+                    chunk.add(primaryKey);
+                    iterator.next();
+                }
+            }
+            if (currentTag != null)
+            {
+                consumer.accept(columnName, currentTag, List.copyOf(chunk), true);
+            }
+        }
+
+        @Override
+        public void close()
+        {
+            pending.close();
+            writeOptions.close();
+            options.close();
+            deleteTree(path);
         }
     }
 

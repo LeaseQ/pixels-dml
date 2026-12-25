@@ -54,7 +54,6 @@ import java.util.stream.Collectors;
  */
 public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
 {
-    private static final int TAG_INDEX_STREAM_PRIMARY_KEYS_PER_CHUNK = 8192;
     private static final int GROUPED_PRIMARY_WRITE_THREADS = Math.max(1,
             Integer.getInteger("pixels.index.grouped.primary.write.threads", 32));
     /** Benchmark-only: use the new-row main-index contract for grouped INSERTs. */
@@ -1207,7 +1206,18 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
         try
         {
             PixelsTagIndex tagIndex = getTagIndex(request.getTableId(), request.getIndexId());
-            tagIndex.forEachEntry(entry -> streamTagEntry(entry, responseObserver));
+            tagIndex.forEachLatestEntryChunk((columnName, tag, primaryKeys, endOfEntry) -> {
+                IndexProto.TagIndexEntryChunk.Builder chunk = IndexProto.TagIndexEntryChunk.newBuilder()
+                        .setErrorCode(ErrorCode.SUCCESS)
+                        .setTag(com.google.protobuf.ByteString.copyFrom(tag))
+                        .setColumnName(columnName)
+                        .setEndOfEntry(endOfEntry);
+                for (byte[] primaryKey : primaryKeys)
+                {
+                    chunk.addPrimaryKeys(com.google.protobuf.ByteString.copyFrom(primaryKey));
+                }
+                responseObserver.onNext(chunk.build());
+            });
         }
         catch (RocksDBException | SinglePointIndexException e)
         {
@@ -1218,39 +1228,6 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
                     .build());
         }
         responseObserver.onCompleted();
-    }
-
-    private static void streamTagEntry(PixelsTagIndex.Entry entry,
-                                       StreamObserver<IndexProto.TagIndexEntryChunk> responseObserver)
-    {
-        com.google.protobuf.ByteString tag = com.google.protobuf.ByteString.copyFrom(
-                TagIndexKeyCodec.tag(entry.tag()));
-        String columnName = TagIndexKeyCodec.columnName(entry.tag());
-        List<byte[]> primaryKeys = entry.primaryKeys();
-        if (primaryKeys.isEmpty())
-        {
-            responseObserver.onNext(IndexProto.TagIndexEntryChunk.newBuilder()
-                    .setErrorCode(ErrorCode.SUCCESS)
-                    .setTag(tag)
-                    .setColumnName(columnName)
-                    .setEndOfEntry(true)
-                    .build());
-            return;
-        }
-        for (int offset = 0; offset < primaryKeys.size(); offset += TAG_INDEX_STREAM_PRIMARY_KEYS_PER_CHUNK)
-        {
-            int end = Math.min(primaryKeys.size(), offset + TAG_INDEX_STREAM_PRIMARY_KEYS_PER_CHUNK);
-            IndexProto.TagIndexEntryChunk.Builder chunk = IndexProto.TagIndexEntryChunk.newBuilder()
-                    .setErrorCode(ErrorCode.SUCCESS)
-                    .setTag(tag)
-                    .setColumnName(columnName)
-                    .setEndOfEntry(end == primaryKeys.size());
-            for (int i = offset; i < end; i++)
-            {
-                chunk.addPrimaryKeys(com.google.protobuf.ByteString.copyFrom(primaryKeys.get(i)));
-            }
-            responseObserver.onNext(chunk.build());
-        }
     }
 
     @Override

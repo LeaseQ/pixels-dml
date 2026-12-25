@@ -160,6 +160,42 @@ class PixelsTagIndexTest
     }
 
     @Test
+    void streamsLatestEntriesThroughBoundedChunksWithoutChangingVersionSemantics() throws Exception
+    {
+        index.appendBatch(List.of(
+                new PixelsTagIndex.VersionedUpdate(
+                        TagIndexKeyCodec.encode("tag_1_type", "old".getBytes()), 10L,
+                        List.of(longKey(1L), longKey(2L))),
+                new PixelsTagIndex.VersionedUpdate(
+                        TagIndexKeyCodec.encode("tag_1_type", "new".getBytes()), 20L,
+                        List.of(longKey(2L), longKey(3L))),
+                new PixelsTagIndex.VersionedUpdate(
+                        TagIndexKeyCodec.encode("tag_2_type", "other".getBytes()), 20L,
+                        List.of(longKey(4L)))));
+
+        Map<String, List<byte[]>> streamed = new LinkedHashMap<>();
+        Map<String, Integer> chunkCounts = new LinkedHashMap<>();
+        Map<String, Boolean> ended = new LinkedHashMap<>();
+        index.forEachLatestEntryChunk((columnName, tag, primaryKeys, endOfEntry) -> {
+            String key = columnName + ":" + new String(tag);
+            streamed.computeIfAbsent(key, ignored -> new ArrayList<>()).addAll(primaryKeys);
+            chunkCounts.merge(key, 1, Integer::sum);
+            ended.put(key, endOfEntry);
+        });
+
+        assertEquals(3, streamed.size());
+        assertEquals(1, streamed.get("tag_1_type:old").size());
+        assertEquals(2, streamed.get("tag_1_type:new").size());
+        assertEquals(1, streamed.get("tag_2_type:other").size());
+        assertEquals(1, chunkCounts.get("tag_1_type:old"));
+        assertEquals(1, chunkCounts.get("tag_1_type:new"));
+        assertEquals(1, chunkCounts.get("tag_2_type:other"));
+        assertEquals(true, ended.get("tag_1_type:old"));
+        assertEquals(true, ended.get("tag_1_type:new"));
+        assertEquals(true, ended.get("tag_2_type:other"));
+    }
+
+    @Test
     void reusesTheLatestTagStateAcrossBatchesWithoutReadingTheSameRecordAgain() throws Exception
     {
         byte[] tag = "gold".getBytes(java.nio.charset.StandardCharsets.UTF_8);
