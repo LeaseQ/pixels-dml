@@ -1149,3 +1149,13 @@ COMPACT，正式目标为`insert_then_update_1m_20261225_clean2`。UPDATE query
 `BASELINE_1`/`3.1400`。因此1M的INSERT_NULL、INSERT_TAGGED及
 INSERT_THEN_UPDATE（UPDATE→COMPACT→physical readback）均已通过；10M尚未启动，
 下一步沿用相同60列配置和首轮COMPACT生命周期逐级验证。
+
+2026-12-25 完成10M阶段的两条INSERT门禁：`insert_null_10m_20261225`和
+`insert_tagged_10m_20261225`均为10,000,000行、ID唯一且范围1..10,000,000，
+分别通过60列全NULL和60列全非NULL校验。NULL副本已复制到
+`insert_then_update_10m_20261225`，但一次补齐60列的UPDATE被路由为
+`merge_fallback`，运行至3600秒上限后失败，elapsed=59.97m；日志包含
+`knownLengthPendingAllocation reached 0`，connector rollback报告10203。
+事后查询确认表仍为完整NULL副本（10M行、ID唯一、检查列全NULL），未执行COMPACT。
+因此10M仅INSERT两臂通过，UPDATE/物化臂失败，不进入100M或1B，也不把该次
+fallback耗时当作可信UPDATE基线；失败证据已写入RFC。

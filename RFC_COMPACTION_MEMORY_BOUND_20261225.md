@@ -222,3 +222,32 @@ gate. It does not start 10M yet: the next stage must use the same 60-column
 configuration and the same first-COMPACT-only lifecycle, while preserving the
 accepted NULL/Tagged INSERT gates and recording the UPDATE, COMPACT, and
 compact-only readback separately.
+
+## 10M staged gate: INSERT pass, UPDATE timeout (2026-12-25)
+
+The 10M INSERT arms passed their pre-COMPACT correctness gates:
+
+```text
+insert_null_10m_20261225:   rows=10000000 distinct_id=10000000 min_id=1 max_id=10000000
+  all 60 tag columns NULL; Trino elapsed=107.599s; insert index append_ms=83648.306
+
+insert_tagged_10m_20261225: rows=10000000 distinct_id=10000000 min_id=1 max_id=10000000
+  all 60 tag columns non-NULL; client wall approximately 128s
+```
+
+For `INSERT_THEN_UPDATE_10M`, the NULL table was copied into
+`insert_then_update_10m_20261225`; that preparation is excluded from the UPDATE
+metric. A single UPDATE assigned all 60 tag columns for IDs 1..10,000,000.
+Unlike the accepted 1M statement, it was routed to `merge_fallback`
+(`updated_column_count=60`, `primary_key_count=1`). It ran to the 3600-second
+command limit and was aborted at query elapsed 59.97m. The query ended
+`FAILED` with `knownLengthPendingAllocation reached 0`; connector rollback also
+reported error 10203. Post-abort readback confirmed the table was still the
+NULL base: 10,000,000 rows, 10,000,000 distinct IDs, range 1..10,000,000, and
+the checked tag columns all NULL. No COMPACT was run.
+
+The 10M stage is therefore only partially accepted: both INSERT arms pass, but
+`INSERT_THEN_UPDATE_10M` has no valid UPDATE or physical-materialization
+baseline. This fallback timeout is retained as failure evidence and must not be
+compared with the 1M exact-route metric or used to start 100M/1B. Disk remained
+at approximately 66--67GB free during the run.
