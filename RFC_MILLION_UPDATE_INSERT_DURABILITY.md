@@ -8832,6 +8832,60 @@ and finish tail rather than this hint.
 Before this documentation edit, the fetched remote `PROGRESS.md` blob was
 `e60dba0c735c475490b5b432d94c213fbe2a715a`.
 
+### 10M row-group spill retry and physical rewrite gate (2026-12-25)
+
+The client-side row-group update spill was committed and pushed as
+`5f970875` (`fix: spill tag updates by physical row group`). The remote
+production build passed, as did the targeted `pixels-cli` suite: 17 tests,
+zero failures and zero errors. The retry used Java module opens for the
+runtime's direct-buffer access, `Xmx32G`, `input-files-per-output=1`,
+`read-batch-size=4096`, `primary-resolve-parallelism=2`,
+`primary-relocate-parallelism=1`, `stream-publish=true`, and `-c 1`.
+
+On `insert_then_update_10m_20261225`, the bounded tag stream completed with
+`tag_entries=60`, `tagged_rows=10000000`, `resolve_rows=10000000`,
+`resolve_rpc_count=611`, and `resolve_ms=98576.735837`. The new spill path kept
+the client near 4--5GiB RSS while collecting and writing row-group spill files,
+where the previous retry had failed before physical rewrite at about 28.5GiB
+RSS. The row-group files reached approximately 8.93GB and 8.89GB.
+
+Physical rewrite then loaded a row group and grew to
+`heap used=24355894K` and RSS approximately 23.4GiB. The safety gate stopped
+the CLI before the 32GiB heap limit. No compact publication or relocation
+completion metric was emitted. The source table remained intact: readback
+reported `rows=10000000`, `distinct_id=10000000`, `min_id=1`, `max_id=10000000`,
+and both `tag_1_type` and `tag_1_para` remained NULL on the un-compacted source,
+as expected because the tag values are held in the tag index until physical
+materialization. All generated spill files were removed afterward and disk
+space recovered from 49GB to 65GB free.
+
+Conclusion: the 10M mutation and bounded tag-index/resolve gates pass, and the
+row-group spill materially improves collection memory, but
+`UPDATE -> COMPACT -> physical readback` is still not accepted. The physical
+rewrite still needs a bounded-memory implementation. The 100M and 1B stages
+remain paused. No optimization, warmup, repeat, concurrency-gradient, or rate
+limit experiment is mixed into this baseline.
+
+### Locked staged baseline plan
+
+The formal scale ladder is 1M, 10M, 100M, then 1B, with a hard gate between
+levels. At every level:
+
+* `INSERT_NULL_n` starts from an empty table and writes `n` rows with all 60
+  tag columns NULL.
+* `INSERT_TAGGED_n` starts from an empty table and writes the same `n` rows
+  with all 60 tag columns populated.
+* `INSERT_THEN_UPDATE_n` uses the completed `INSERT_NULL_n` table, records only
+  the UPDATE phase as its primary time, and keeps the INSERT as provenance.
+  If exact-update routing caps a request at 1M keys, contiguous non-overlapping
+  exact batches are summed as one UPDATE phase.
+
+Each accepted level must include row count, distinct/range checks, all 60 tag
+checks, client wall time, Trino execution time, RPC count/bytes, write and
+compact metrics, peak RSS/heap, file counts/sizes, and a recoverability check.
+Until the 10M physical rewrite and readback gate passes, 100M and 1B are not
+started.
+
 ### Aggregate primary-index result check: confounded candidate and invalid control (2026-11-25)
 
 The earlier daemon aggregate candidate had failed during E2E setup, so it was

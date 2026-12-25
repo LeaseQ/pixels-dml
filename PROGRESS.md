@@ -1219,3 +1219,23 @@ RocksDB单测和gRPC探针（100,000行、2个响应分片）通过；远端daem
 `stream-publish=true`、`-c 1`、全部60个标签列。当前服务端已完成前几列并进入后续列，
 CLI约3.8GiB RSS、Retina约5.9GiB RSS、磁盘约65GiB可用；已收到客户端spill数据，
 尚未出现resolve/publication指标。物理读回门禁仍待本轮完成，100M/1B保持暂停。
+
+2026-12-25 追加行组级客户端 spill 重试。提交 `5f970875` 已推送；远端生产构建和
+`pixels-cli` 定向测试均通过（17 tests，0 failures，0 errors）。同一
+`insert_then_update_10m_20261225` 未重复UPDATE，使用 `Xmx32G`、
+`input-files-per-output=1`、`read-batch-size=4096`、主键 resolve/relocate 并行度
+`2/1`、`stream-publish=true`、`-c 1`，并补齐 Java module opens。
+
+本轮标签流和主键解析完成：`tag_entries=60`、`tagged_rows=10000000`、
+`resolve_rows=10000000`、`resolve_rpc_count=611`、`resolve_ms=98576.735837`。
+收集阶段CLI约4--5GiB RSS，行组spill文件约8.93GB和8.89GB，明显低于上一轮
+收集阶段约28.5GiB RSS。物理重写加载行组后heap used达到24.36GB、RSS约23.4GiB，
+按安全门禁停止，未发布compact布局，也未完成relocation。停止后源表只读校验仍为
+10M行、10M distinct、id范围1..10M，`tag_1_type`/`tag_1_para`保持全NULL，证明
+没有部分发布；本轮spill已清理，磁盘恢复至65GB可用。
+
+当前结论：10M两条INSERT门禁、十段exact UPDATE mutation、标签流和resolve门禁通过；
+10M物理重写/读回仍未验收，100M/1B继续暂停。下一步只处理物理重写阶段的有界内存，
+不开展新优化、预热、重复、并发梯度或限速实验。正式口径保持：
+`INSERT_THEN_UPDATE_n`只把NULL基表完成后的UPDATE阶段计入主指标，前置INSERT仅作
+provenance。
