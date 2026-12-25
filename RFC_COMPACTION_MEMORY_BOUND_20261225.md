@@ -477,3 +477,38 @@ Retina RSS about 92GB with about 39.5GB Java heap used, host
 This is an in-progress incremental-maintenance recovery run, not yet an
 accepted baseline: publish, physical readback, and post-COMPACT index cleanup
 still have to complete.  No subsequent UPDATE batch has been started.
+
+## 16. Incremental COMPACT stopped by disk gate; no partial publication (2026-12-25)
+
+The run above was allowed to continue through all 60 primary-resolve streams.
+The server reported `resolved=16384` for every full batch and a final
+`resolved=14976` tail batch; no resolve miss or tag-index error was observed.
+During this run the host remained memory-healthy: `MemAvailable` was about
+376--380 GiB, Retina RSS was about 92 GiB, and the Retina heap repeatedly
+returned from roughly 17--50 GiB high water to a lower level after GC. This is
+direct evidence that the previous fixed process-level OOM stop was too strict
+for this host and workload.
+
+The run was nevertheless stopped after the physical-rewrite temporary area
+grew while root-disk free space fell from about 23 GiB to about 14 GiB. The
+CLI was interrupted cleanly; the base table and RocksDB were not deleted or
+modified manually. The only cleanup was the explicit aborted temporary
+directory `/tmp/pixels-tag-updates-14750694808379136593`, after confirming the
+CLI had exited; it occupied about 11 GiB.
+
+Post-stop readback returned:
+
+```text
+rows=100000000
+distinct_id=100000000
+min_id=1
+max_id=100000000
+tag_1_type IS NULL=100000000
+tag_1_type='BASELINE_1'=0
+```
+
+Therefore no partial compact layout was published. The incremental COMPACT
+run is not accepted as a physical-materialization result, but it validates the
+revised memory policy: use actual host pressure and JVM OOM as memory stops,
+while retaining disk capacity and progress as independent hard gates. No
+subsequent UPDATE batch was started; 100M and 1B remain gated.

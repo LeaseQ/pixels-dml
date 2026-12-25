@@ -1323,3 +1323,16 @@ RSS/heap软阈值提前终止。当前COMPACT已完成第1个逻辑列并进入�
 
 本轮没有删除旧数据、清理证据日志、切换到`/dev/shm`或改变存储介质；待容量门禁解决后，
 从第26个1M批次继续完成剩余75M UPDATE，再执行COMPACT和60列物理回读。
+
+2026-12-25 增量COMPACT恢复运行结论：在明确修改策略后，基于已完成的25M UPDATE前缀
+启动了60列增量COMPACT。运行期间未再因CLI/Retina单一RSS或heap软阈值停止；实测宿主机
+`MemAvailable`约376--380GiB，Retina RSS约92GiB，JVM heap在约17--50GiB间随GC回收，
+因此旧的严格进程OOM门禁确有过度防御风险。60列primary resolve均返回成功，但物理重写临时
+目录持续增长，root余量从约23GiB降至约14GiB，遂按真实磁盘门禁优雅中断。中断后仅清理了
+本轮未被进程使用的临时目录`/tmp/pixels-tag-updates-14750694808379136593`（约11GiB），
+未删除表文件、RocksDB或证据日志。
+
+中断后Trino只读校验：`rows=100000000`、`distinct_id=100000000`、`min_id=1`、
+`max_id=100000000`；`tag_1_type`物理列全NULL（`tag_1_type IS NULL=100000000`，
+`BASELINE_1=0`）。这证明本轮没有部分COMPACT发布，基础表完整，但增量COMPACT未验收，
+也未启动第26批UPDATE。100M完整UPDATE、COMPACT和物理读回仍未通过；1B继续暂停。

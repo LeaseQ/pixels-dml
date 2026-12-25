@@ -8832,6 +8832,39 @@ and finish tail rather than this hint.
 Before this documentation edit, the fetched remote `PROGRESS.md` blob was
 `e60dba0c735c475490b5b432d94c213fbe2a715a`.
 
+### Incremental COMPACT recovery stopped by disk gate (2026-12-25)
+
+After the explicit strategy change, an incremental COMPACT was started on the
+completed 25M UPDATE prefix without repeating UPDATE. The run was allowed to
+continue past the former process-level RSS/heap stop. Direct host monitoring
+showed about 376--380 GiB `MemAvailable` on the 503 GiB host; Retina RSS was
+about 92 GiB and its heap repeatedly fell after GC. All 60 primary-resolve
+streams completed successfully, including the final 14,976-key tail batch.
+
+The run was then stopped because the physical-rewrite temporary area grew and
+root free space fell from about 23 GiB to about 14 GiB. The CLI was interrupted
+cleanly. Only its unused temporary directory
+`/tmp/pixels-tag-updates-14750694808379136593` (about 11 GiB) was removed after
+the process exited; base table files, RocksDB, and evidence logs were retained.
+
+Post-stop Trino readback showed:
+
+```text
+rows=100000000
+distinct_id=100000000
+min_id=1
+max_id=100000000
+tag_1_type IS NULL=100000000
+tag_1_type='BASELINE_1'=0
+```
+
+Thus there was no partial compact publication and the base table remained
+intact. This is evidence for the revised memory policy, not an accepted
+`UPDATE -> COMPACT -> physical readback` baseline: the 100M UPDATE is still
+only 25M/100 batches, and no batch 26 or 1B work has started. The result also
+confirms that the strict fixed OOM gate had over-defense risk, while disk
+capacity remains a real independent hard gate.
+
 ### 10M `INSERT_THEN_UPDATE` physical gate passed (2026-12-25)
 
 The row-batch spill implementation was rerun on the existing
