@@ -555,6 +555,11 @@ public class CompactExecutor implements CommandExecutor
             }
         }
 
+        if (tagIndexSnapshot != null)
+        {
+            tagIndexSnapshot.cleanup();
+        }
+
         long endTime = System.currentTimeMillis();
         System.out.println("Pixels files in '" + Joiner.on(";").join(layout.getOrderedPathUris()) + "' are compacted into '" +
                 Joiner.on(";").join(layout.getCompactPathUris()) + "' by " + threadNum + " threads in " +

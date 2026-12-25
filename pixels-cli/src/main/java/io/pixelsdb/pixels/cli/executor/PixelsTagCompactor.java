@@ -52,6 +52,7 @@ import java.io.DataOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -95,6 +96,7 @@ final class PixelsTagCompactor
     private final Storage outputStorage;
     private final String targetPath;
     private final String tagColumnName;
+    private final TagUpdateSpill updateSpill;
     /** Updates grouped by physical file and row group to avoid allocating a Location for every source row. */
     private final Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup;
     private final Set<String> updateColumnNames;
@@ -130,6 +132,7 @@ final class PixelsTagCompactor
         private final int primaryResolveRowCount;
         private final int primaryResolveRpcCount;
         private final long primaryResolveNanos;
+        private final TagUpdateSpill updateSpill;
 
         private TagIndexSnapshot(
                 Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates,
@@ -150,6 +153,7 @@ final class PixelsTagCompactor
             this.primaryResolveRowCount = primaryResolveRowCount;
             this.primaryResolveRpcCount = primaryResolveRpcCount;
             this.primaryResolveNanos = primaryResolveNanos;
+            this.updateSpill = null;
         }
 
         private TagIndexSnapshot(
@@ -167,6 +171,24 @@ final class PixelsTagCompactor
             this.primaryResolveRowCount = primaryResolveRowCount;
             this.primaryResolveRpcCount = primaryResolveRpcCount;
             this.primaryResolveNanos = primaryResolveNanos;
+            this.updateSpill = null;
+        }
+
+        private TagIndexSnapshot(
+                TagUpdateSpill updateSpill,
+                int taggedRowCount,
+                int tagEntryCount,
+                int primaryResolveRowCount,
+                int primaryResolveRpcCount,
+                long primaryResolveNanos)
+        {
+            this.updatesByFileAndRowGroup = java.util.Collections.emptyMap();
+            this.taggedRowCount = taggedRowCount;
+            this.tagEntryCount = tagEntryCount;
+            this.primaryResolveRowCount = primaryResolveRowCount;
+            this.primaryResolveRpcCount = primaryResolveRpcCount;
+            this.primaryResolveNanos = primaryResolveNanos;
+            this.updateSpill = requireNonNull(updateSpill, "updateSpill is null");
         }
 
         Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> getUpdatesByFileAndRowGroup()
@@ -176,6 +198,10 @@ final class PixelsTagCompactor
 
         int getUpdateLocationCount()
         {
+            if (updateSpill != null)
+            {
+                return taggedRowCount;
+            }
             int count = 0;
             for (Map<Integer, Map<Integer, Map<String, byte[]>>> rowGroups :
                     updatesByFileAndRowGroup.values())
@@ -211,6 +237,19 @@ final class PixelsTagCompactor
         long getPrimaryResolveNanos()
         {
             return primaryResolveNanos;
+        }
+
+        TagUpdateSpill getUpdateSpill()
+        {
+            return updateSpill;
+        }
+
+        void cleanup()
+        {
+            if (updateSpill != null)
+            {
+                updateSpill.cleanup();
+            }
         }
     }
 
@@ -348,6 +387,157 @@ final class PixelsTagCompactor
         }
     }
 
+    /** Disk-backed tag updates partitioned by source file and row group. */
+    static final class TagUpdateSpill
+    {
+        private static final int BUFFER_SIZE = 1024 * 1024;
+        private static final int MAX_OPEN_OUTPUTS = 32;
+        private final Path directory;
+        private final LinkedHashMap<String, DataOutputStream> outputs = new LinkedHashMap<>(
+                64, 0.75f, true);
+        private final Set<String> updateColumnNames = new HashSet<>();
+
+        private TagUpdateSpill() throws IOException
+        {
+            directory = Files.createTempDirectory("pixels-tag-updates-");
+        }
+
+        static TagUpdateSpill create() throws IOException
+        {
+            return new TagUpdateSpill();
+        }
+
+        private static String groupName(long fileId, int rowGroupId)
+        {
+            return "f" + fileId + "-r" + rowGroupId + ".bin";
+        }
+
+        private DataOutputStream outputFor(long fileId, int rowGroupId) throws IOException
+        {
+            String name = groupName(fileId, rowGroupId);
+            DataOutputStream output = outputs.get(name);
+            if (output != null)
+            {
+                return output;
+            }
+            if (outputs.size() >= MAX_OPEN_OUTPUTS)
+            {
+                String eldest = outputs.keySet().iterator().next();
+                DataOutputStream evicted = outputs.remove(eldest);
+                evicted.flush();
+                evicted.close();
+            }
+            output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(
+                    directory.resolve(name), StandardOpenOption.CREATE, StandardOpenOption.APPEND),
+                    BUFFER_SIZE));
+            outputs.put(name, output);
+            return output;
+        }
+
+        void append(long fileId, int rowGroupId, int rowOffset, String columnName, byte[] tag)
+                throws IOException
+        {
+            updateColumnNames.add(columnName);
+            DataOutputStream output = outputFor(fileId, rowGroupId);
+            output.writeInt(rowOffset);
+            output.writeUTF(columnName);
+            output.writeInt(tag.length);
+            output.write(tag);
+        }
+
+        Set<String> getUpdateColumnNames()
+        {
+            return Set.copyOf(updateColumnNames);
+        }
+
+        Map<Integer, Map<String, byte[]>> load(long fileId, int rowGroupId) throws IOException
+        {
+            String name = groupName(fileId, rowGroupId);
+            DataOutputStream output = outputs.remove(name);
+            if (output != null)
+            {
+                output.flush();
+                output.close();
+            }
+            Path path = directory.resolve(name);
+            if (!Files.exists(path))
+            {
+                return java.util.Collections.emptyMap();
+            }
+            Map<Integer, Map<String, byte[]>> updates = new HashMap<>();
+            try (DataInputStream input = new DataInputStream(new BufferedInputStream(
+                    Files.newInputStream(path), BUFFER_SIZE)))
+            {
+                while (true)
+                {
+                    final int rowOffset;
+                    try
+                    {
+                        rowOffset = input.readInt();
+                    }
+                    catch (java.io.EOFException endOfFile)
+                    {
+                        break;
+                    }
+                    String columnName = input.readUTF();
+                    int tagLength = input.readInt();
+                    if (tagLength < 0)
+                    {
+                        throw new IOException("negative tag update length");
+                    }
+                    byte[] tag = input.readNBytes(tagLength);
+                    if (tag.length != tagLength)
+                    {
+                        throw new IOException("truncated tag update record");
+                    }
+                    Map<String, byte[]> columns = updates.computeIfAbsent(rowOffset,
+                            ignored -> new LinkedHashMap<>());
+                    byte[] previous = columns.putIfAbsent(columnName, tag);
+                    if (previous != null && !Arrays.equals(previous, tag))
+                    {
+                        throw new IOException("conflicting tag updates for row offset " + rowOffset +
+                                " and column '" + columnName + "'");
+                    }
+                }
+            }
+            Files.deleteIfExists(path);
+            return updates;
+        }
+
+        void finish() throws IOException
+        {
+            for (DataOutputStream output : outputs.values())
+            {
+                output.flush();
+                output.close();
+            }
+            outputs.clear();
+        }
+
+        void cleanup()
+        {
+            try
+            {
+                finish();
+                if (Files.exists(directory))
+                {
+                    try (java.nio.file.DirectoryStream<Path> entries = Files.newDirectoryStream(directory))
+                    {
+                        for (Path entry : entries)
+                        {
+                            Files.deleteIfExists(entry);
+                        }
+                    }
+                    Files.deleteIfExists(directory);
+                }
+            }
+            catch (IOException e)
+            {
+                System.err.println("failed to delete tag update spill: " + directory);
+            }
+        }
+    }
+
     private PixelsTagCompactor(
             List<String> sourcePaths,
             Storage inputStorage,
@@ -355,6 +545,7 @@ final class PixelsTagCompactor
             String targetPath,
             String tagColumnName,
             Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup,
+            TagUpdateSpill updateSpill,
             Map<Long, IndexProto.IndexKey> primaryKeysByRowId,
             IndexService indexService,
             long primaryTableId,
@@ -370,12 +561,14 @@ final class PixelsTagCompactor
         this.outputStorage = requireNonNull(outputStorage, "outputStorage is null");
         this.targetPath = requireNonNull(targetPath, "targetPath is null");
         this.tagColumnName = requireNonNull(tagColumnName, "tagColumnName is null");
+        this.updateSpill = updateSpill;
         // The snapshot owns the grouped update map and shares it across output
         // tasks.  Do not regroup it here: that creates one full duplicate per
         // compaction task and is a dominant source of heap pressure.
         this.updatesByFileAndRowGroup = requireNonNull(
                 updatesByFileAndRowGroup, "updatesByFileAndRowGroup is null");
-        this.updateColumnNames = collectUpdateColumnNames(this.updatesByFileAndRowGroup);
+        this.updateColumnNames = updateSpill == null ?
+                collectUpdateColumnNames(this.updatesByFileAndRowGroup) : updateSpill.getUpdateColumnNames();
         // The legacy map argument is retained for the unit-test construction
         // path. Physical compaction writes source-row relocation records to a
         // disk spill instead of retaining one key and one location object per
@@ -475,7 +668,8 @@ final class PixelsTagCompactor
         requireNonNull(metadataService, "metadataService is null");
         return new PixelsTagCompactor(
                 sourcePaths, inputStorage, outputStorage, targetPath, tagColumnName,
-                snapshot.getUpdatesByFileAndRowGroup(), java.util.Collections.emptyMap(), indexService,
+                snapshot.getUpdatesByFileAndRowGroup(), snapshot.getUpdateSpill(),
+                java.util.Collections.emptyMap(), indexService,
                 primaryTableId, primaryIndexId,
                 primaryKeyColumnNames, primaryKeyTypes, metadataService, blockSize, replication);
     }
@@ -622,6 +816,7 @@ final class PixelsTagCompactor
 
         Path entrySpill = null;
         Path keySpill = null;
+        TagUpdateSpill updateSpill = null;
         Map<ByteBuffer, Integer> keyOrdinals = new HashMap<>();
         Set<String> logicalTagEntries = new HashSet<>();
         try
@@ -732,7 +927,7 @@ final class PixelsTagCompactor
             }
             long resolveNanos = System.nanoTime() - resolveStart;
 
-            Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> grouped = new HashMap<>();
+            updateSpill = TagUpdateSpill.create();
             try (DataInputStream entryInput = new DataInputStream(new BufferedInputStream(
                     Files.newInputStream(entrySpill), TAG_SPILL_BUFFER_SIZE)))
             {
@@ -769,25 +964,16 @@ final class PixelsTagCompactor
                         {
                             throw new IllegalArgumentException("spilled tag key ordinal is out of range: " + ordinal);
                         }
-                        Map<Integer, Map<Integer, Map<String, byte[]>>> rowGroups = grouped
-                                .computeIfAbsent(fileIds[ordinal], ignored -> new HashMap<>());
-                        Map<Integer, Map<String, byte[]>> rows = rowGroups
-                                .computeIfAbsent(rowGroupIds[ordinal], ignored -> new HashMap<>());
-                        Map<String, byte[]> columns = rows
-                                .computeIfAbsent(rowOffsets[ordinal], ignored -> new LinkedHashMap<>());
-                        byte[] previousTag = columns.putIfAbsent(columnName, tag);
-                        if (previousTag != null && !Arrays.equals(previousTag, tag))
-                        {
-                            throw new IllegalArgumentException(
-                                    "multiple tag values resolve to the same physical row and column '" +
-                                            columnName + "': " + fileIds[ordinal] + ":" +
-                                            rowGroupIds[ordinal] + ":" + rowOffsets[ordinal]);
-                        }
+                        updateSpill.append(fileIds[ordinal], rowGroupIds[ordinal], rowOffsets[ordinal],
+                                columnName, tag);
                     }
                 }
             }
-            return new TagIndexSnapshot(grouped, keyCount, logicalTagEntries.size(), resolvedRowCount,
-                    resolveRpcCount, resolveNanos, true);
+            updateSpill.finish();
+            TagIndexSnapshot snapshot = new TagIndexSnapshot(updateSpill, keyCount,
+                    logicalTagEntries.size(), resolvedRowCount, resolveRpcCount, resolveNanos);
+            updateSpill = null;
+            return snapshot;
         }
         catch (IOException e)
         {
@@ -818,6 +1004,10 @@ final class PixelsTagCompactor
                 {
                     System.err.println("failed to delete tag key spill: " + keySpill);
                 }
+            }
+            if (updateSpill != null)
+            {
+                updateSpill.cleanup();
             }
         }
     }
@@ -1071,9 +1261,17 @@ final class PixelsTagCompactor
                         .rgRange(rowGroupId, 1);
                 PixelsRecordReader recordReader = reader.read(option);
                 int rowOffset = 0;
-                Map<Integer, Map<String, byte[]>> rowGroupUpdates = updatesByFileAndRowGroup
-                        .getOrDefault(sourceFileId, java.util.Collections.emptyMap())
-                        .get(rowGroupId);
+                Map<Integer, Map<String, byte[]>> rowGroupUpdates;
+                if (updateSpill != null)
+                {
+                    rowGroupUpdates = updateSpill.load(sourceFileId, rowGroupId);
+                }
+                else
+                {
+                    rowGroupUpdates = updatesByFileAndRowGroup
+                            .getOrDefault(sourceFileId, java.util.Collections.emptyMap())
+                            .get(rowGroupId);
+                }
                 while (true)
                 {
                     long readStartNanos = System.nanoTime();
