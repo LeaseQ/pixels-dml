@@ -8972,6 +8972,14 @@ invalidate this baseline.  After a capacity-safe continuation is available,
 the next operation is batch 26, followed by the existing COMPACT configuration
 and the complete 60-column physical readback.  The 1B level remains paused.
 
+Two old logs in the experiment runtime were then verified to have no process
+holding them open and compressed while preserving their contents as
+`restart2-retina.log.gz` and `retina-lazy-only2-20251125.out.gz`.  The active
+`pixels-daemon.log`, all RocksDB files, and all baseline data were left
+untouched.  This recovered roughly 5GB (about 23GB to 28GB available), which
+is still below the space needed for the remaining 75M UPDATE rows; no further
+UPDATE was started.
+
 ### Aggregate primary-index result check: confounded candidate and invalid control (2026-11-25)
 
 The earlier daemon aggregate candidate had failed during E2E setup, so it was

@@ -1297,6 +1297,9 @@ elapsed=571.838s，physicalWrittenBytes=5,879,243,159；60个标签列全NULL校
 100M UPDATE按连续且不重叠的1M精确批次执行，全部60个标签列每批一次性更新为
 `BASELINE_1`/`3.1400`。由于磁盘容量门禁，在第25批完整结束后停止：25/100批，
 25,000,000行，25条query均`FINISHED`，客户端批次execution耗时合计239.726s。
+旧日志`restart2-retina.log`和`retina-lazy-only2-20251125.out`随后经确认无进程占用，
+已压缩为对应`.gz`文件保留原始内容；当前`pixels-daemon.log`、RocksDB和基线数据未动。
+可用空间由约23GB恢复到约28GB，仍不足以安全完成剩余75M UPDATE，未恢复写盘。
 未执行COMPACT，物理读回仍确认60个标签列均为NULL，说明没有部分物理发布；原始
 100M表数据完整。停止时root文件系统约23GB可用、使用率98%，因此100M完整
 `UPDATE -> COMPACT -> physical readback`尚未验收，1B保持暂停。
