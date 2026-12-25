@@ -8932,6 +8932,46 @@ compact metrics, peak RSS/heap, file counts/sizes, and a recoverability check.
 The 10M physical rewrite and readback gate has now passed; 1B remains gated on
 the 100M level and is not started yet.
 
+### 100M INSERT gates and partial UPDATE capacity stop (2026-12-25)
+
+The 100M INSERT gates passed with the locked 68-column schema and the same
+`pk=id, pk_scheme=rocksdb` configuration.  `insert_null_100m_20261225` wrote
+100,000,000 rows in Trino query `20261225_111254_00009_2285d`; execution
+elapsed was 571.838 seconds and `physicalWrittenBytes` was 5,879,243,159.
+All 60 tag columns were NULL.  Ten non-overlapping 10M partitions each passed
+the count, distinct-ID, and exact-range checks.
+
+`insert_tagged_100m_20261225` wrote the same 100,000,000 IDs with all 60 tag
+columns populated.  Query `20261225_113325_00024_2285d` had execution elapsed
+of 716.651 seconds.  The full 60-column value check and ten partition checks
+passed.  The server INSERT metrics included 1,536 primary-index RPCs,
+`append_ms=456690.095`, `primary_put_ms=379668.415`, and
+`main_flush_ms=24485.641`.
+
+For the UPDATE arm, the completed NULL table was copied to
+`insert_then_update_100m_20261225`; the copy is provenance/setup and is not
+part of the UPDATE primary metric.  The copy contains 100M rows with IDs
+1..100M and all 60 tags NULL.
+
+The UPDATE phase used 25 contiguous, non-overlapping exact 1M-key statements.
+Every statement finished successfully and updated all 60 tag columns.  The
+completed prefix is 25,000,000 rows; the client-side execution elapsed sum is
+239.726 seconds.  The run was stopped only after batch 25 because the root
+filesystem reached the storage safety gate (about 23GB available, 98% used).
+No COMPACT was run after this partial UPDATE.  A readback before compaction
+confirmed that all 60 physical tag columns remained NULL, as expected for
+values still held in the tag index, and that the 100M base table remained
+intact.  This is evidence for a clean partial stop, not acceptance of the
+100M scenario.
+
+The 100M level is therefore only partially complete: both INSERT gates and
+the 25M UPDATE prefix pass, while the full UPDATE, COMPACT, and physical
+readback gates remain open.  No old data or evidence logs were deleted, and
+the runtime was not moved to `/dev/shm`; changing the storage medium would
+invalidate this baseline.  After a capacity-safe continuation is available,
+the next operation is batch 26, followed by the existing COMPACT configuration
+and the complete 60-column physical readback.  The 1B level remains paused.
+
 ### Aggregate primary-index result check: confounded candidate and invalid control (2026-11-25)
 
 The earlier daemon aggregate candidate had failed during E2E setup, so it was

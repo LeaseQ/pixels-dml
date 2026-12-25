@@ -1279,3 +1279,27 @@ Trino物理回读先暴露出插件主jar内嵌旧Pixels Core导致的Decimal se
   单任务工作集。`5e3f42f3` 后10M物理重写约7GiB RSS/4.6GiB heap，说明有界化有效。
 - 100M前保持同一正确性、内存、磁盘和恢复门禁；不要把调大 `Xmx` 或提高并发当作
   内存修复。若100M通过后再做吞吐优化，应单独记录内存与并发对照，不混入正式基线。
+2026-12-25 完成100M阶段的两条INSERT门禁。`insert_null_100m_20261225`为空表
+写入100,000,000行，Trino query `20261225_111254_00009_2285d`，execution
+elapsed=571.838s，physicalWrittenBytes=5,879,243,159；60个标签列全NULL校验通过。
+10个连续10M分区均通过`count(*)=count(distinct id)=10,000,000`及精确ID范围校验。
+
+`insert_tagged_100m_20261225`为空表写入同样100,000,000行，query
+`20261225_113325_00024_2285d`，execution elapsed=716.651s；60个标签列的非空、
+固定值和10个分区唯一性校验全部通过。服务端INSERT指标为
+`rows=100000000`、`primary_rpc_count=1536`、`append_ms=456690.095`、
+`primary_put_ms=379668.415`、`main_flush_ms=24485.641`。
+
+随后将`insert_null_100m_20261225`复制为
+`insert_then_update_100m_20261225`作为UPDATE provenance，复制本身不计入UPDATE主指标。
+复制校验通过：100M行、ID范围1..100M、全部60个标签列仍为NULL。
+
+100M UPDATE按连续且不重叠的1M精确批次执行，全部60个标签列每批一次性更新为
+`BASELINE_1`/`3.1400`。由于磁盘容量门禁，在第25批完整结束后停止：25/100批，
+25,000,000行，25条query均`FINISHED`，客户端批次execution耗时合计239.726s。
+未执行COMPACT，物理读回仍确认60个标签列均为NULL，说明没有部分物理发布；原始
+100M表数据完整。停止时root文件系统约23GB可用、使用率98%，因此100M完整
+`UPDATE -> COMPACT -> physical readback`尚未验收，1B保持暂停。
+
+本轮没有删除旧数据、清理证据日志、切换到`/dev/shm`或改变存储介质；待容量门禁解决后，
+从第26个1M批次继续完成剩余75M UPDATE，再执行COMPACT和60列物理回读。
