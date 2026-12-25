@@ -1396,3 +1396,30 @@ REGULAR + 恢复时重建visibility”链路有效；此前三张100M表的0字�
 `INSERT_NULL_100M`，然后重新做完整100M阶梯；不从已丢失的25M前缀继续，也不把探针
 替代正式基线。OOM策略保持趋势监控、真实OOM/持续GC失败/宿主机压力触发，RSS/heap
 单阈值不再作为硬门禁。
+
+2026-12-25 完成并验收100M正式 `UPDATE -> COMPACT -> physical readback`。在修复后的
+REGULAR发布/恢复链路上重新建立 `insert_then_update_100m_recovered_20261225`：
+100M NULL provenance表先通过100M行数、ID范围和60列NULL校验；随后只对连续
+`id BETWEEN 1 AND 1000000`执行一次UPDATE，所有60个标签列设置为
+`BASELINE_1`/`3.1400`。UPDATE返回1,000,000行，主指标为
+`total_ms=8215.878`、`rpc_count=1`、`rpc_ms=6064.054`，前置NULL INSERT不计入
+UPDATE主指标。
+
+COMPACT先遇到运行时兼容性问题：完整unary tag-index响应为600,001,722 bytes，超过
+客户端默认268,435,456-byte gRPC接收上限；这不是OOM。验证客户端启用显式
+`pixels.index.tag-index.force-unary=true`并将接收上限调到1GiB后继续。正式COMPACT
+完成100,000,000行、60个tag entries，`resolve_rpc_count=6102`、
+`relocation_rpc_count=6144`，生成并发布一个5,894,341,131-byte compact文件，构建
+耗时1443.269s；root磁盘余量最低约17GiB，未触发磁盘停止线。
+
+发布后以及Retina冷重启并恢复为`READY`后，完整60列物理读回均通过：
+`total_rows=100000000`、`min_id=1`、`max_id=100000000`、
+`all_60_tags_updated=1000000`、`untouched_null_rows=99000000`；`tag_1`和`tag_30`
+的type/para各有1M条正确更新，范围外标签保持NULL。该结果正式接受100M
+UPDATE->COMPACT->physical readback基线；1B仍暂停，不启动预热、重复、并发梯度、
+限速或新优化实验。
+
+资源结论同步更新：Retina `-Xmx64G`期间tag-index构造最高约49.6GiB heap used，
+`FGC=0`，宿主机`MemAvailable`约405--411GiB；未发生Java OOM、持续GC失败或宿主机
+内存压力。RSS/heap继续只作趋势监控，真实OOM/持续GC失败/宿主机压力才触发内存停止，
+磁盘仍是独立硬门禁。

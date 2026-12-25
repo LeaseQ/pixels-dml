@@ -283,6 +283,15 @@ public class RPCIndexService implements IndexService
                 .setTableId(tableId)
                 .setIndexId(indexId)
                 .build();
+        // The stream RPC can remain open indefinitely when the index server and
+        // client are from mixed runtime generations.  Keep the legacy unary
+        // request available for compaction validation and rolling upgrades.
+        if (Boolean.getBoolean("pixels.index.tag-index.force-unary"))
+        {
+            IndexProto.ListTagIndexEntriesResponse response = stub.listTagIndexEntries(request);
+            checkTagIndexResponse(response.getErrorCode(), "list tag index entries");
+            return response.getEntriesList();
+        }
         try
         {
             return collectStreamedTagIndexEntries(stub.streamTagIndexEntries(request));

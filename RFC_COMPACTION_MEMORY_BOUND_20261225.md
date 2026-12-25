@@ -580,3 +580,65 @@ prefix cannot be resumed on these table instances. This incident does not
 change the revised OOM policy; it adds a separate data-lifecycle hard gate:
 never accept a recovered table until physical file sizes, metadata type, and
 row-count readback agree.
+
+## 20. Accepted 100M UPDATE -> COMPACT baseline after lifecycle repair (2026-12-25)
+
+The formal 100M run was rebuilt from the accepted `INSERT_NULL_100M` table after
+the REGULAR-file recovery and fail-closed INSERT publication fixes. The table
+`insert_then_update_100m_recovered_20261225` had 100,000,000 rows with all 60
+tag columns NULL before the UPDATE. The UPDATE covered the first contiguous
+1,000,000 IDs and set all 60 tag columns to `BASELINE_1` / `3.1400` in one
+statement. It returned `1,000,000` rows; the primary UPDATE metric was:
+
+```text
+rows=1000000 mode=shared encoding_ms=59.541
+primary_key_resolve_ms=1800.304 request_build_ms=277.103
+rpc_count=1 rpc_ms=6064.054 total_ms=8215.878
+```
+
+The initial compact attempt exposed a runtime compatibility issue rather than a
+memory failure: the complete unary tag-index response was `600,001,722` bytes,
+above the client's default `268,435,456`-byte gRPC inbound limit. The validation
+client therefore used the explicit `pixels.index.tag-index.force-unary=true`
+compatibility path and a 1GiB client inbound limit. This is an engineering
+compatibility setting, not a performance optimization or a new experiment arm.
+
+The accepted COMPACT run completed all 100,000,000 rows and published one compact
+file. Key metrics were:
+
+```text
+tag_entries=60 tagged_rows=1000000
+resolve_rows=100000000 resolve_rpc_count=6102 resolve_ms=971741.112399
+relocated_rows=100000000 relocation_rpc_count=6144
+row_batches=24425 read_ms=74732.135967
+primary_key_ms=16418.516797 update_ms=6549.801016
+writer_ms=52353.316003
+compact_file_bytes=5894341131
+compact_file_built_seconds=1443.269
+```
+
+The physical file was published under the corrected root-path layout. The
+catalog showed the new compact layout and the physical file was non-empty. The
+post-publish Trino readback passed before and after a Retina cold restart:
+
+```text
+total_rows=100000000 min_id=1 max_id=100000000
+tag1_type_updated=1000000 tag1_para_updated=1000000
+tag30_type_updated=1000000 tag30_para_updated=1000000
+tag1_type_null=99000000
+all_60_tags_updated=1000000 untouched_null_rows=99000000
+```
+
+After restart, Retina recovery reported `baselineFiles=2234`, preserved catalog
+REGULAR files, and was marked `READY` for the recovered epoch. The same full
+60-column readback again returned `all_60_tags_updated=1000000` and
+`untouched_null_rows=99000000`. This accepts the 100M UPDATE -> COMPACT ->
+physical-readback baseline. It does not start the 1B arm.
+
+Resource evidence confirms the revised OOM policy. During tag-index snapshot
+construction, Retina reached approximately 49.6GiB heap used with `-Xmx64G`
+and `FGC=0`; host `MemAvailable` remained roughly 405--411GiB. The client later
+completed the compact without Java OOM or persistent GC failure. RSS/heap were
+therefore retained as trend telemetry, while disk remained the independent hard
+gate. No new warmup, repeat, concurrency, rate-limit, or optimization experiment
+was introduced.
