@@ -1239,3 +1239,24 @@ CLI约3.8GiB RSS、Retina约5.9GiB RSS、磁盘约65GiB可用；已收到客户�
 不开展新优化、预热、重复、并发梯度或限速实验。正式口径保持：
 `INSERT_THEN_UPDATE_n`只把NULL基表完成后的UPDATE阶段计入主指标，前置INSERT仅作
 provenance。
+
+2026-12-25 完成10M `INSERT_THEN_UPDATE`物理门禁。沿用同一张
+`insert_then_update_10m_20261225`，未重复UPDATE；有效COMPACT配置为 Java 23、CLI
+`Xmx32G`、`input-files-per-output=1`、`read-batch-size=4096`、主键
+resolve/relocate并行度`2/1`、`stream-publish=true`、`-c 1`。标签流和主键解析完成：
+`tag_entries=60`、`tagged_rows=10000000`、`resolve_rows=10000000`、
+`resolve_rpc_count=611`、`resolve_ms=97762.711763`。物理重写发布1个有效compact文件，
+`relocated_rows=10000000`、`relocation_rpc_count=49`，总COMPACT耗时544.12s；CLI在
+收集阶段约4--5GiB RSS，物理重写阶段保持在约7GiB RSS/约4.6GiB heap，未触发内存门禁。
+
+Trino物理回读先暴露出插件主jar内嵌旧Pixels Core导致的Decimal selected-reader越界；
+同步独立core jar并在`PixelsRecordReaderImpl`中对“可见性bitmap实际全选”的批次保留full-read
+路径后，`tag_1_para`点读返回`3.1400`。随后完整60列聚合回读通过：
+`rows=10000000`、`distinct_id=10000000`、`min_id=1`、`max_id=10000000`，30个type列和
+30个para列的NULL/错误值计数全部为0。故10M的`UPDATE -> COMPACT -> physical readback`
+门禁正式通过；UPDATE主指标仍只记录十个连续、非重叠1M exact批次合计
+`connector_total_ms=81766.762`，NULL INSERT只保留为前置provenance。
+
+当前阶段状态：1M三条场景均通过，10M的`INSERT_NULL`、`INSERT_TAGGED`和
+`INSERT_THEN_UPDATE`均通过。下一步允许进入100M，但仍不启动1B；后续保持同一口径，
+不开展预热、重复测量、并发梯度、限速或无关新优化实验。

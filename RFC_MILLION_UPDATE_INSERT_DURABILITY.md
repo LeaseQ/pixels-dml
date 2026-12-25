@@ -8832,6 +8832,52 @@ and finish tail rather than this hint.
 Before this documentation edit, the fetched remote `PROGRESS.md` blob was
 `e60dba0c735c475490b5b432d94c213fbe2a715a`.
 
+### 10M `INSERT_THEN_UPDATE` physical gate passed (2026-12-25)
+
+The row-batch spill implementation was rerun on the existing
+`insert_then_update_10m_20261225` table without repeating the UPDATE.  The
+accepted COMPACT run used:
+
+```text
+Java 23, CLI Xmx=32G, input-files-per-output=1
+read-batch-size=4096, primary-resolve-parallelism=2
+primary-relocate-parallelism=1, stream-publish=true, -c 1
+```
+
+The tag stream and primary-key resolve completed with
+`tag_entries=60`, `tagged_rows=10000000`, `resolve_rows=10000000`,
+`resolve_rpc_count=611`, and `resolve_ms=97762.711763`.  The physical rewrite
+published one valid compact output and relocated all 10,000,000 rows:
+
+```text
+row_metric: read_ms=4836.682008 primary_key_ms=690.427974
+            update_ms=132906.357725 writer_ms=144476.564110
+index_metric: relocated_rows=10000000 relocation_rpc_count=49
+physical_rewrite_worker_wall_ms=441273.363757
+compact_total=544.12 s
+valid_output=.../v-0-compact/cds20_20261225181802_0_-1_compact.pxl
+```
+
+The physical readback was then run through Trino after synchronizing the
+Pixels Core classes loaded by the connector.  A small compatibility fix in
+`PixelsRecordReaderImpl` keeps the full-read path when the visibility bitmap
+selects every row in a batch; this avoids routing a full batch through the
+decimal selected-reader path.  The aggregate readback result was:
+
+```text
+rows=10000000, distinct_id=10000000, min_id=1, max_id=10000000
+all 30 tag_N_type mismatch/null counters = 0
+all 30 tag_N_para mismatch/null counters = 0
+```
+
+This accepts the 10M `UPDATE -> COMPACT -> physical readback` gate.  The
+10M UPDATE primary metric remains the sum of ten contiguous exact 1M batches:
+`connector_total_ms=81766.762`, with one RPC and 10,001,559 request bytes per
+batch.  The preceding NULL INSERT is provenance only and is not added to the
+UPDATE metric.  No warmup, repeat, concurrency-gradient, rate-limit, or new
+throughput optimization experiment was run.  The next allowed stage is 100M,
+subject to preserving the same correctness, memory, disk, and recovery gates.
+
 ### 10M row-group spill retry and physical rewrite gate (2026-12-25)
 
 The client-side row-group update spill was committed and pushed as
@@ -8883,8 +8929,8 @@ levels. At every level:
 Each accepted level must include row count, distinct/range checks, all 60 tag
 checks, client wall time, Trino execution time, RPC count/bytes, write and
 compact metrics, peak RSS/heap, file counts/sizes, and a recoverability check.
-Until the 10M physical rewrite and readback gate passes, 100M and 1B are not
-started.
+The 10M physical rewrite and readback gate has now passed; 1B remains gated on
+the 100M level and is not started yet.
 
 ### Aggregate primary-index result check: confounded candidate and invalid control (2026-11-25)
 

@@ -79,6 +79,8 @@ final class PixelsTagCompactor
             Integer.getInteger("pixels.compact.read-batch-size", 4096));
     /** Bound the protobuf and byte-array object graph retained while resolving tag-index keys. */
     private static final int TAG_SPILL_BUFFER_SIZE = 1024 * 1024;
+    /** Keep physical rewrite tag updates bounded to one input row batch. */
+    private static final int TAG_UPDATE_BLOCK_ROWS = READ_BATCH_SIZE;
     /** Keep source-row resolution requests bounded for wide or composite primary keys. */
     static final int MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC = 16_384;
     /** Experimental opt-in parallelism for independent tag snapshot and source-row resolutions. */
@@ -407,14 +409,14 @@ final class PixelsTagCompactor
             return new TagUpdateSpill();
         }
 
-        private static String groupName(long fileId, int rowGroupId)
+        private static String groupName(long fileId, int rowGroupId, int blockId)
         {
-            return "f" + fileId + "-r" + rowGroupId + ".bin";
+            return "f" + fileId + "-r" + rowGroupId + "-b" + blockId + ".bin";
         }
 
-        private DataOutputStream outputFor(long fileId, int rowGroupId) throws IOException
+        private DataOutputStream outputFor(long fileId, int rowGroupId, int blockId) throws IOException
         {
-            String name = groupName(fileId, rowGroupId);
+            String name = groupName(fileId, rowGroupId, blockId);
             DataOutputStream output = outputs.get(name);
             if (output != null)
             {
@@ -438,7 +440,8 @@ final class PixelsTagCompactor
                 throws IOException
         {
             updateColumnNames.add(columnName);
-            DataOutputStream output = outputFor(fileId, rowGroupId);
+            int blockId = rowOffset / TAG_UPDATE_BLOCK_ROWS;
+            DataOutputStream output = outputFor(fileId, rowGroupId, blockId);
             output.writeInt(rowOffset);
             output.writeUTF(columnName);
             output.writeInt(tag.length);
@@ -450,9 +453,15 @@ final class PixelsTagCompactor
             return Set.copyOf(updateColumnNames);
         }
 
-        Map<Integer, Map<String, byte[]>> load(long fileId, int rowGroupId) throws IOException
+        /**
+         * Load and remove one physical input batch. Loading an entire row group
+         * recreates the large object graph this spill is intended to avoid: a
+         * 10M-row row group contains hundreds of millions of tag records.
+         */
+        Map<Integer, Map<String, byte[]>> load(long fileId, int rowGroupId, int blockId)
+                throws IOException
         {
-            String name = groupName(fileId, rowGroupId);
+            String name = groupName(fileId, rowGroupId, blockId);
             DataOutputStream output = outputs.remove(name);
             if (output != null)
             {
@@ -1261,17 +1270,8 @@ final class PixelsTagCompactor
                         .rgRange(rowGroupId, 1);
                 PixelsRecordReader recordReader = reader.read(option);
                 int rowOffset = 0;
-                Map<Integer, Map<String, byte[]>> rowGroupUpdates;
-                if (updateSpill != null)
-                {
-                    rowGroupUpdates = updateSpill.load(sourceFileId, rowGroupId);
-                }
-                else
-                {
-                    rowGroupUpdates = updatesByFileAndRowGroup
-                            .getOrDefault(sourceFileId, java.util.Collections.emptyMap())
-                            .get(rowGroupId);
-                }
+                int loadedUpdateBlockId = -1;
+                Map<Integer, Map<String, byte[]>> rowGroupUpdates = java.util.Collections.emptyMap();
                 while (true)
                 {
                     long readStartNanos = System.nanoTime();
@@ -1281,6 +1281,22 @@ final class PixelsTagCompactor
                     {
                         sourceRows += rowBatch.size;
                         sourceBatchCount++;
+                        if (updateSpill != null)
+                        {
+                            int updateBlockId = rowOffset / TAG_UPDATE_BLOCK_ROWS;
+                            if (updateBlockId != loadedUpdateBlockId)
+                            {
+                                rowGroupUpdates = updateSpill.load(sourceFileId, rowGroupId,
+                                        updateBlockId);
+                                loadedUpdateBlockId = updateBlockId;
+                            }
+                        }
+                        else
+                        {
+                            rowGroupUpdates = updatesByFileAndRowGroup
+                                    .getOrDefault(sourceFileId, java.util.Collections.emptyMap())
+                                    .get(rowGroupId);
+                        }
                         long primaryKeyStartNanos = System.nanoTime();
                         for (int position = 0; position < rowBatch.size; position++)
                         {
