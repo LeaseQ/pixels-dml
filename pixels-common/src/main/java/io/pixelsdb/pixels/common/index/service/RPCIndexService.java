@@ -279,9 +279,24 @@ public class RPCIndexService implements IndexService
     public List<IndexProto.TagIndexEntry> listTagIndexEntries(long tableId, long indexId)
             throws IndexException
     {
-        List<IndexProto.TagIndexEntry> entries = new ArrayList<>();
-        forEachTagIndexEntry(tableId, indexId, entries::add);
-        return entries;
+        IndexProto.ListTagIndexEntriesRequest request = IndexProto.ListTagIndexEntriesRequest.newBuilder()
+                .setTableId(tableId)
+                .setIndexId(indexId)
+                .build();
+        try
+        {
+            return collectStreamedTagIndexEntries(stub.streamTagIndexEntries(request));
+        }
+        catch (StatusRuntimeException e)
+        {
+            if (e.getStatus().getCode() != Status.Code.UNIMPLEMENTED)
+            {
+                throw e;
+            }
+            IndexProto.ListTagIndexEntriesResponse response = stub.listTagIndexEntries(request);
+            checkTagIndexResponse(response.getErrorCode(), "list tag index entries");
+            return response.getEntriesList();
+        }
     }
 
     @Override
@@ -295,7 +310,7 @@ public class RPCIndexService implements IndexService
                 .build();
         try
         {
-            collectStreamedTagIndexEntries(stub.streamTagIndexEntries(request), consumer);
+            collectStreamedTagIndexEntryChunks(stub.streamTagIndexEntries(request), consumer);
         }
         catch (StatusRuntimeException e)
         {
@@ -357,6 +372,48 @@ public class RPCIndexService implements IndexService
             }
         }
         if (current != null)
+        {
+            throw new IndexException("tag index entry stream ended before end-of-entry");
+        }
+    }
+
+    /**
+     * Visit each wire chunk without rebuilding a potentially million-row
+     * TagIndexEntry. The consumer is intentionally called once per chunk; the
+     * chunk carries the same column/tag identity as its logical entry.
+     */
+    private static void collectStreamedTagIndexEntryChunks(
+            Iterator<IndexProto.TagIndexEntryChunk> chunks,
+            TagIndexEntryConsumer consumer) throws IndexException
+    {
+        ByteString currentTag = null;
+        String currentColumnName = null;
+        while (chunks.hasNext())
+        {
+            IndexProto.TagIndexEntryChunk chunk = chunks.next();
+            checkTagIndexResponse(chunk.getErrorCode(), "stream tag index entries");
+            if (currentTag == null)
+            {
+                currentTag = chunk.getTag();
+                currentColumnName = chunk.getColumnName();
+            }
+            else if (!currentTag.equals(chunk.getTag()) ||
+                    !currentColumnName.equals(chunk.getColumnName()))
+            {
+                throw new IndexException("tag index entry stream changed entry before end-of-entry");
+            }
+            consumer.accept(IndexProto.TagIndexEntry.newBuilder()
+                    .setTag(chunk.getTag())
+                    .setColumnName(chunk.getColumnName())
+                    .addAllPrimaryKeys(chunk.getPrimaryKeysList())
+                    .build());
+            if (chunk.getEndOfEntry())
+            {
+                currentTag = null;
+                currentColumnName = null;
+            }
+        }
+        if (currentTag != null)
         {
             throw new IndexException("tag index entry stream ended before end-of-entry");
         }

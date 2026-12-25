@@ -490,7 +490,7 @@ final class PixelsTagCompactor
         Path entrySpill = null;
         Path keySpill = null;
         Map<ByteBuffer, Integer> keyOrdinals = new HashMap<>();
-        int[] entryCount = new int[1];
+        Set<String> logicalTagEntries = new HashSet<>();
         try
         {
             entrySpill = Files.createTempFile("pixels-tag-entries-", ".bin");
@@ -508,6 +508,8 @@ final class PixelsTagCompactor
                     }
                     try
                     {
+                        logicalTagEntries.add(entry.getColumnName() + "\u0000" +
+                                Arrays.toString(entry.getTag().toByteArray()));
                         entryOutput.writeUTF(entry.getColumnName());
                         byte[] tag = entry.getTag().toByteArray();
                         entryOutput.writeInt(tag.length);
@@ -527,7 +529,6 @@ final class PixelsTagCompactor
                             }
                             entryOutput.writeInt(ordinal);
                         }
-                        entryCount[0]++;
                     }
                     catch (IOException e)
                     {
@@ -602,9 +603,17 @@ final class PixelsTagCompactor
             try (DataInputStream entryInput = new DataInputStream(new BufferedInputStream(
                     Files.newInputStream(entrySpill), TAG_SPILL_BUFFER_SIZE)))
             {
-                for (int entryOrdinal = 0; entryOrdinal < entryCount[0]; entryOrdinal++)
+                while (true)
                 {
-                    String columnName = entryInput.readUTF();
+                    String columnName;
+                    try
+                    {
+                        columnName = entryInput.readUTF();
+                    }
+                    catch (java.io.EOFException endOfFile)
+                    {
+                        break;
+                    }
                     int tagLength = entryInput.readInt();
                     if (tagLength < 0)
                     {
@@ -644,7 +653,7 @@ final class PixelsTagCompactor
                     }
                 }
             }
-            return new TagIndexSnapshot(grouped, keyCount, entryCount[0], resolvedRowCount,
+            return new TagIndexSnapshot(grouped, keyCount, logicalTagEntries.size(), resolvedRowCount,
                     resolveRpcCount, resolveNanos, true);
         }
         catch (IOException e)
@@ -654,6 +663,7 @@ final class PixelsTagCompactor
         finally
         {
             keyOrdinals.clear();
+            logicalTagEntries.clear();
             if (entrySpill != null)
             {
                 try
