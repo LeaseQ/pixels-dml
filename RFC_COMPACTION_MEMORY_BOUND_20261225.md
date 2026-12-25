@@ -674,3 +674,24 @@ removing them is a destructive operation requiring explicit confirmation. The
 active daemon log was instead snapshot-compressed and retained as
 `pixels-daemon.log.20261225.gz`; the live log was then reset for continued service
 logging.
+
+## 22. Historical 1B table range diagnosis (2026-12-25)
+
+To distinguish recoverable NULL provenance from the contaminated whole-table
+state, a read-only Trino query disabled `pixels.compact_path_enabled` and used a
+streaming aggregate over the base range. It returned exactly 1,000,000,000 rows
+with `min_id=1`, `max_id=1,000,000,000`, and zero non-NULL values in both
+`tag_1_type` and `tag_30_para`. A second bucketed aggregate showed:
+
+```text
+id 1..1,000,000:                 1,000,000 rows, tags NULL
+id 1,000,001..1,000,000,000:  999,000,000 rows, tags NULL
+id 1,000,000,001..1,001,000,000: 1,000,000 rows, tags populated
+```
+
+This proves that the original 1B NULL physical range is still readable, but the
+catalog table as a whole remains a 1,001,000,000-row historical scene with an
+extra tagged append. It is therefore not accepted as a clean formal 1B table and
+was not modified or compacted. A `DISTINCT id` confirmation was separately
+rejected by Trino's 48GiB per-node query limit; this is a query-memory limit and
+not evidence of host OOM.
