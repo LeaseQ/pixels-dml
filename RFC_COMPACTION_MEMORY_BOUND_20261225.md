@@ -355,3 +355,34 @@ free space about 65 GiB. No resolve/publication metric has appeared yet, so
 this remains an in-progress physical-materialization attempt rather than an
 accepted 10M result. 100M and 1B remain paused until compact-only readback
 confirms 10M rows and all 60 tag values.
+
+## 12. Final staged baseline plan and measurement semantics (2026-12-25)
+
+The experiment ladder is fixed at 1M, 10M, 100M, and 1B rows. Each scale must
+pass row/ID/tag correctness, memory, disk, and recovery gates before the next
+scale starts. The three scenario definitions are:
+
+* `INSERT_NULL_n`: write `n` rows into an empty table; all 60 tag columns in
+  the 30 tag groups are `NULL`.
+* `INSERT_TAGGED_n`: write the same `n` rows into another empty table; all 60
+  tag columns have values.
+* `INSERT_THEN_UPDATE_n`: use the `INSERT_NULL_n` result as the pre-update
+  state and fill all 30 groups/60 tag columns on those same rows. A physical
+  copy may be used only for isolation; it is provenance, not a third INSERT
+  measurement.
+
+For `INSERT_THEN_UPDATE_n`, the primary reported result is the UPDATE-phase
+time only. The preceding NULL INSERT is retained as provenance and may be
+reported separately, but is not added to the UPDATE metric. A 1M single-tag
+UPDATE remains the first smoke baseline; the complete scenario fills all 60
+tag columns. If the exact-update key cap requires splitting a scale, the
+statements must be contiguous and non-overlapping, and their connector times
+and client wall time are reported as the UPDATE-phase aggregate.
+
+Every accepted scale records client wall time, Trino execution time, RPC count
+and bytes, write/compact metrics, peak RSS/heap, file count/size, and full
+readback checks for row count, distinct IDs, ID range, and all tag values. No
+warmup, repeat, concurrency-gradient, rate-limit, or new optimization
+experiment is in scope. The 10M physical materialization gate is still active;
+100M and 1B remain paused until compact-only readback confirms 10M rows and
+all 60 tag values.

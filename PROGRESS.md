@@ -1185,6 +1185,17 @@ distinct、id范围1..10M且`tag_1_type`全NULL；compact-only读回为0行。
 已改善，但10M `UPDATE -> COMPACT -> physical readback`仍未通过，100M/1B继续暂停。下一步
 只处理服务端有界raw tag-entry iterator，再复用同一张表执行首轮COMPACT和完整60列物理读回。
 
+2026-12-25 对齐最终实验计划与口径：正式规模按1M、10M、100M、1B逐级放大，每级必须
+先通过数据正确性、内存、磁盘和可恢复性门禁。`INSERT_NULL_n`为空表写入n行，68列中
+30组标签的60列全部NULL；`INSERT_TAGGED_n`为空表写入同样n行，60列全部有值；
+`INSERT_THEN_UPDATE_n`以`INSERT_NULL_n`结果为前置状态，在同一批n行上补齐30组/60列标签。
+后者正式结果只把UPDATE阶段耗时作为主指标，前置INSERT只保留provenance，不重复计入
+UPDATE指标，且不引入第三种INSERT测量。首轮保留1M单标签UPDATE冒烟基线，完整场景使用
+60列补齐；若单次exact更新受1M键上限约束，则使用连续、非重叠的精确批次并以批次合计
+作为UPDATE阶段结果。每级都留存客户端墙钟、Trino execution、RPC次数/字节、写入与
+compact指标、峰值RSS/堆、文件数/大小和全量读回校验；不开展预热、重复、并发梯度、
+限速或新优化实验。当前10M首轮COMPACT仍在处理第26列，100M/1B保持暂停。
+
 2026-12-25 服务端有界流已提交并推送为 `371ad927`。`PixelsTagIndex` 按逻辑列使用临时
 RocksDB 外排 `(primaryKey, reverseTimestamp)`，再按 `(tag, primaryKey)` 以64K主键分片输出；
 因此保留多次exact UPDATE的最新timestamp语义，同时不在Java堆中保留整列主键Map。
