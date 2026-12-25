@@ -452,3 +452,28 @@ and may require enough temporary space for each rewrite.  It cannot be mixed
 silently into the single-UPDATE/full-COMPACT baseline.  It would need an
 explicitly separate result with UPDATE time, each COMPACT time, and the total
 number of rewrites reported independently.
+
+## 15. Incremental COMPACT recovery run started (2026-12-25)
+
+After the strategy was explicitly changed, an incremental COMPACT was started
+on the existing 25M completed UPDATE prefix of
+`insert_then_update_100m_20261225` (table ID 6657), without repeating UPDATE:
+
+```text
+Java 23, CLI Xmx=32G, input-files-per-output=1
+read-batch-size=4096, primary-resolve-parallelism=2
+primary-relocate-parallelism=1, stream-publish=true, -c 1
+dml.tag.columns=<all 60 tag columns>
+```
+
+The safety policy for this run no longer treats a single CLI/Retina RSS or
+heap percentage as an automatic failure.  It continues while host memory and
+disk remain healthy, and stops only for an actual OOM, a host-memory pressure
+threshold, or a disk hard threshold.  The first logical column has completed
+and the second is active.  At the latest checkpoint CLI RSS was about 10GB,
+Retina RSS about 92GB with about 39.5GB Java heap used, host
+`MemAvailable` about 377GB, and the temporary tag workspace about 562MB.
+
+This is an in-progress incremental-maintenance recovery run, not yet an
+accepted baseline: publish, physical readback, and post-COMPACT index cleanup
+still have to complete.  No subsequent UPDATE batch has been started.

@@ -1308,6 +1308,15 @@ elapsed=571.838s，physicalWrittenBytes=5,879,243,159；60个标签列全NULL校
 旧日志`restart2-retina.log`和`retina-lazy-only2-20251125.out`随后经确认无进程占用，
 已压缩为对应`.gz`文件保留原始内容；当前`pixels-daemon.log`、RocksDB和基线数据未动。
 可用空间由约23GB恢复到约28GB，仍不足以安全完成剩余75M UPDATE，未恢复写盘。
+
+用户要求修改策略后，已在现有25M UPDATE前缀上启动增量COMPACT恢复空间，目标表为
+`insert_then_update_100m_20261225`（tableId=6657），未重复UPDATE。启动配置沿用已通过
+10M物化门禁的有界路径：Java 23、CLI `Xmx32G`、`input-files-per-output=1`、
+`read-batch-size=4096`、主键resolve/relocate并行度`2/1`、`stream-publish=true`、`-c 1`、
+全部60列；策略改为只在真实OOM、宿主机可用内存或磁盘逼近硬阈值时停止，不再因单一
+RSS/heap软阈值提前终止。当前COMPACT已完成第1个逻辑列并进入第2列，临时工作区约
+562MB，CLI约10GB RSS，Retina约92GB RSS/约39.5GB heap，宿主机仍约377GB可用；
+该增量运行尚未publish、物理读回或验收，后续UPDATE暂未启动。
 未执行COMPACT，物理读回仍确认60个标签列均为NULL，说明没有部分物理发布；原始
 100M表数据完整。停止时root文件系统约23GB可用、使用率98%，因此100M完整
 `UPDATE -> COMPACT -> physical readback`尚未验收，1B保持暂停。
