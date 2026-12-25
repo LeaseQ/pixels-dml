@@ -1423,3 +1423,22 @@ UPDATE->COMPACT->physical readback基线；1B仍暂停，不启动预热、重�
 `FGC=0`，宿主机`MemAvailable`约405--411GiB；未发生Java OOM、持续GC失败或宿主机
 内存压力。RSS/heap继续只作趋势监控，真实OOM/持续GC失败/宿主机压力才触发内存停止，
 磁盘仍是独立硬门禁。
+
+2026-12-25 继续复核1B启动条件并执行容量审计。当前宿主机`MemAvailable`约469GiB，
+Retina为`-Xmx64G`，没有Java OOM、持续GC失败或宿主机内存压力；因此不恢复旧的单进程
+RSS/heap硬门禁。远端根盘仍为915G总量、约23GiB可用（归档活动daemon日志前约17GiB）。
+活动日志由多个守护进程打开，已先复制快照、gzip校验后归档为
+`runtime/e2e-clean-20261125/pixels-home/logs/pixels-daemon.log.20261225.gz`，
+当前日志继续写入，未删除实验数据。
+
+当前`baseline_1b.base_null_1b`不能直接作为正式`INSERT_NULL_1B`证据：SHOW CREATE指向
+当前表已经是`1,001,000,000`行，且`tag_1_type`/`tag_30_para`各有1,000,000个非NULL值，
+它是历史追加/更新后的现场，不是全NULL空表写入起点。远端另有约226GiB的1B生成输入、
+约161GiB的当前运行目录；以当前23GiB余量启动新的独立1B写入或物理重写会触发磁盘门禁，
+本轮未启动也未将历史现场冒充正式基线。
+
+容量审计发现两个明确命名为历史失败副本、均创建于2026-10-21且各约56GiB的目录：
+`/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0622`和
+`/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0744`。
+只读核验未发现LOCK文件、当前进程命令行引用或当前验证runtime元数据路径引用；但删除它们
+仍属于破坏性容量清理，暂不执行，待明确确认后再释放约112GiB并重新检查1B硬门禁。

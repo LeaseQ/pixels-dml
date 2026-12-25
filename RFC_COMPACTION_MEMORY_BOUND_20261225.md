@@ -642,3 +642,35 @@ completed the compact without Java OOM or persistent GC failure. RSS/heap were
 therefore retained as trend telemetry, while disk remained the independent hard
 gate. No new warmup, repeat, concurrency, rate-limit, or optimization experiment
 was introduced.
+
+## 21. Revised OOM policy and 1B capacity gate (2026-12-25)
+
+The current policy is intentionally not a strict single-process RSS/heap gate. The
+100M compact evidence reached approximately 49.6 GiB heap used under `-Xmx64G`
+with `FGC=0`, while host `MemAvailable` stayed around 405--411 GiB. A single
+RSS/heap threshold would have stopped a healthy run and would be over-defensive.
+The memory stop conditions are now actual Java OOM, persistent GC failure, or
+corroborated host memory pressure. Disk capacity remains an independent hard gate.
+
+The 1B capacity audit on cds20 found approximately 23 GiB free on the 915 GiB
+root filesystem, approximately 226 GiB of generated 1B input, and approximately
+161 GiB in the current validation runtime. The existing
+`baseline_1b.base_null_1b` catalog is not reusable as a formal NULL baseline:
+it currently reads 1,001,000,000 rows and contains 1,000,000 non-NULL values in
+both representative tag columns, reflecting an earlier append/update scene.
+No new 1B write was started under this capacity state.
+
+Two stale directories were identified by read-only checks as possible capacity
+reclamation candidates, each created on 2026-10-21 and approximately 56 GiB:
+
+```text
+/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0622
+/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0744
+```
+
+Neither had a `LOCK` file, a current process command-line reference, or a path
+reference from the current validation runtime. They remain untouched because
+removing them is a destructive operation requiring explicit confirmation. The
+active daemon log was instead snapshot-compressed and retained as
+`pixels-daemon.log.20261225.gz`; the live log was then reset for continued service
+logging.
