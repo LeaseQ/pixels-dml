@@ -305,6 +305,21 @@ public class RetinaServerImpl extends RetinaWorkerServiceGrpc.RetinaWorkerServic
 
         int retiredCount = 0;
         int protectedCount = 0;
+        // A checkpoint is a recovery baseline, but it is not necessarily a
+        // complete catalog snapshot: an INSERT may have committed after the
+        // checkpoint was published. Retiring every REGULAR file absent from
+        // the checkpoint is therefore destructive on restart. Keep the safe
+        // default fail closed; legacy cleanup is an explicit opt-in.
+        String retireUncheckpointedProperty = ConfigFactory.Instance()
+                .getProperty("retina.recovery.retire.uncheckpointed.regular");
+        boolean retireUncheckpointedRegular = retireUncheckpointedProperty != null
+                && Boolean.parseBoolean(retireUncheckpointedProperty);
+        if (!retireUncheckpointedRegular && !catalogRegulars.isEmpty())
+        {
+            logger.warn("Recovery retirer: preserving {} REGULAR catalog files absent from checkpoint; "
+                    + "set retina.recovery.retire.uncheckpointed.regular=true only after proving "
+                    + "checkpoint/catalog atomicity", catalogRegulars.size());
+        }
         for (File catalog : catalogRegulars)
         {
             long fileId = catalog.getId();
@@ -313,6 +328,11 @@ public class RetinaServerImpl extends RetinaWorkerServiceGrpc.RetinaWorkerServic
                 continue;
             }
             if (pendingJournalFileIds.contains(fileId))
+            {
+                protectedCount++;
+                continue;
+            }
+            if (!retireUncheckpointedRegular)
             {
                 protectedCount++;
                 continue;
