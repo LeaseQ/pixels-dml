@@ -8832,6 +8832,48 @@ and finish tail rather than this hint.
 Before this documentation edit, the fetched remote `PROGRESS.md` blob was
 `e60dba0c735c475490b5b432d94c213fbe2a715a`.
 
+## Recovery lifecycle correction and 1M durability probe (2026-12-25)
+
+The post-restart 100M incident exposed a recovery safety issue independent of
+the memory policy. Recovery treated the checkpoint as a complete catalog
+snapshot and retired every catalog `REGULAR` file absent from it. A checkpoint
+can lag a committed direct INSERT, so that action can delete a valid newly
+published file. In addition, the Trino connector ignored the boolean result of
+`MetadataService.updateFile()` during `finishInsert()`, allowing a metadata
+publication failure to pass silently.
+
+The Pixels fixes were pushed as `e001ea90`, `ebde7ccc`, and `9ad2f25a`; the
+connector fix was pushed as `948faa7`. Recovery now defaults to preserving
+uncheckpointed `REGULAR` files. For preserved files, it scans the physical
+footer and rebuilds row-group visibility. Empty or invalid files remain
+preserved and are warned about; they are never promoted by metadata alone.
+`finishInsert()` now fails if metadata publication does not return success or
+the subsequent catalog read does not report `REGULAR`.
+
+Because the full Maven reactor on the remote host is currently blocked by an
+existing `SqliteMainIndex` interface mismatch, the isolated runtime used a
+class-level overlay on top of the existing candidate artifacts. The original
+jars remain backed up in the runtime.
+
+The corrected lifecycle was tested with a fresh diagnostic table,
+`durability_probe_tagged_1m_20261225_b`, not with any 100M experiment table:
+
+| gate | result |
+|---|---|
+| INSERT query | `20261225_181812_00009_wadbn` |
+| client wall | 12.907 s |
+| publish metric | metadata 12.445 ms; Retina 123.547 ms; total 164.096 ms |
+| metadata/physical | one `REGULAR` single file; 50,191,798 bytes |
+| rows / distinct / range | 1,000,000 / 1,000,000 / 4000000001..4001000000 |
+| restart recovery | `retired=0`, `rebuiltVisibility=2` |
+| post-restart readback | 1,000,000 rows; `tag_1_type='AAA'` = 1,000,000 |
+
+This is a lifecycle correctness probe, not a formal throughput baseline. The
+three 100M tables from the incident contain only zero-byte `TEMPORARY_INGEST`
+placeholders and remain unrecoverable from that state. The 100M formal stage
+must be reloaded or restored from an independent copy after this fix; the
+completed 25M UPDATE prefix is not resumed and the 1B stage remains paused.
+
 ### Post-restart 100M recovery correction (2026-12-25)
 
 The later graceful Retina restart must not be recorded as a successful data

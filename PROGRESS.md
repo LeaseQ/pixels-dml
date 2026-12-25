@@ -1370,3 +1370,29 @@ OOM硬失败条件。现场已核实cds20有约503GiB物理内存；本轮COMPAC
 `max_id=100000000`；`tag_1_type`物理列全NULL（`tag_1_type IS NULL=100000000`，
 `BASELINE_1=0`）。这证明本轮没有部分COMPACT发布，基础表完整，但增量COMPACT未验收，
 也未启动第26批UPDATE。100M完整UPDATE、COMPACT和物理读回仍未通过；1B继续暂停。
+
+2026-12-25 修复并验证 INSERT/恢复生命周期。重启现场暴露了两个独立问题：Recovery
+retirer 会把 checkpoint 未列出的 `REGULAR` 文件自动改成 `RETIRED`，而 checkpoint
+可能落后于刚提交的 INSERT；Trino `finishInsert()` 还忽略了 `updateFile()` 返回值，
+会把元数据发布失败静默成成功。Pixels 修复已推送为 `e001ea90` 和 `ebde7ccc`、
+`9ad2f25a`：默认 fail-closed 保留未被 checkpoint 覆盖的 REGULAR 文件，并在恢复时
+扫描其物理 footer 重建 visibility；坏文件/空文件只告警并保留，不自动提升。Trino
+connector 修复为 `948faa7`，发布后立即复核元数据仍为 `REGULAR`。这些是数据安全修复，
+不是吞吐优化；远端完整 Maven reactor 仍被既有 `SqliteMainIndex` 接口不匹配阻断，
+运行时采用类级 overlay，并保留原 jar 备份。
+
+用全新诊断表 `durability_probe_tagged_1m_20261225_b` 做了一个1M INSERT恢复探针，
+不复用100M现场，也不纳入正式阶梯吞吐基线。Trino query
+`20261225_181812_00009_wadbn`，client wall=12.907s；INSERT发布指标为
+`metadata_update_ms=12.445`、`retina_ms=123.547`、`total_ms=164.096`。发布后
+元数据为1个 `REGULAR` single文件，`minRowId=0`、`maxRowId=999999`，物理文件大小
+50,191,798 bytes；查询为1,000,000行、1,000,000 distinct、ID范围
+4000000001..4001000000。重启后日志显示`retired=0`、`rebuiltVisibility=2`，
+再次读回仍为1,000,000行且`tag_1_type='AAA'`为1,000,000行。该探针证明“保留
+REGULAR + 恢复时重建visibility”链路有效；此前三张100M表的0字节TEMPORARY现场
+仍不可恢复，不能据此接受100M结果。
+
+100M正式任务继续暂停：需要在修复后的发布/恢复链路上重新装载或从独立副本恢复
+`INSERT_NULL_100M`，然后重新做完整100M阶梯；不从已丢失的25M前缀继续，也不把探针
+替代正式基线。OOM策略保持趋势监控、真实OOM/持续GC失败/宿主机压力触发，RSS/heap
+单阈值不再作为硬门禁。
