@@ -359,7 +359,15 @@ public class RetinaServerImpl extends RetinaWorkerServiceGrpc.RetinaWorkerServic
         // fail after restart.  Rebuild only for files absent from the
         // checkpoint; files with invalid/empty physical bytes are left
         // preserved and diagnosed rather than being promoted silently.
-        int rebuiltVisibilityCount = rebuildUncheckpointedRegularVisibility(recoverableFileIds);
+        int rebuiltVisibilityCount;
+        try
+        {
+            rebuiltVisibilityCount = rebuildUncheckpointedRegularVisibility(recoverableFileIds);
+        }
+        catch (MetadataException e)
+        {
+            throw new RetinaException("Recovery visibility rebuild catalog scan failed", e);
+        }
 
         logger.info("Recovery complete: checkpointId={}, checkpointAppliedTs={}, baselineFiles={}, retired={}, protected={}, rebuiltVisibility={}, nodeReplayFromTs={}, warns={}",
                 loaded.bodyPath,
