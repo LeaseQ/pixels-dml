@@ -1169,3 +1169,18 @@ fallback耗时当作可信UPDATE基线；失败证据已写入RFC。
 没有OOM，也没有输出COMPACT resolve/publication指标。中止后ordered path仍为
 10M行且检查标签全NULL，compact-only path为0行，确认没有发布compact布局。
 因此10M UPDATE mutation通过，物理物化门禁仍失败；不进入100M/1B。
+
+2026-12-25 追加客户端 chunk-spill 诊断。提交 `46449242` 已将标签快照改为
+客户端临时文件回放，但仍在 RPC collector 内聚合单个10M protobuf条目；提交
+`ca502432` 又改为按 wire chunk 直接回调，保留 `listTagIndexEntries` 的完整列表语义。
+新CLI jar SHA256=`e2ec180d361d295b835f7a4cda921f45ac0dab7c5e86fb34ab2e6f96f4eff71f`。
+
+在同一 `insert_then_update_10m_20261225` 表上重跑首轮COMPACT（未重复UPDATE），
+5分11秒后CLI RSS约171MiB，但首个spill chunk仍未出现；Retina约52.5GiB RSS且持续高CPU。
+确认剩余门禁是服务端 `PixelsTagIndex.forEachEntry` 在发出首个RPC chunk前构造整列最新主键
+映射。该次未发布任何物理文件，已停止并清理本次临时文件。ordered读回仍为10M行、10M
+distinct、id范围1..10M且`tag_1_type`全NULL；compact-only读回为0行。
+
+当前状态：10M两条INSERT门禁通过，10M十段exact UPDATE mutation通过；客户端内存门禁
+已改善，但10M `UPDATE -> COMPACT -> physical readback`仍未通过，100M/1B继续暂停。下一步
+只处理服务端有界raw tag-entry iterator，再复用同一张表执行首轮COMPACT和完整60列物理读回。

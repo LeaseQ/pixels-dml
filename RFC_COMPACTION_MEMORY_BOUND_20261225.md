@@ -279,3 +279,43 @@ rows. Thus no compact layout was published and this 10M UPDATE phase still
 lacks an accepted physical materialization gate. The 10M UPDATE mutation
 metrics are retained; the COMPACT result is a memory-gate failure, not a
 successful baseline.
+
+## 10M client chunk-spill retry and server-side aggregation gate (2026-12-25)
+
+The first client-side spill patch was committed as `46449242`. It changed the
+client RPC path to consume streamed entries one at a time and replay them from
+local temporary files, but the RPC collector still assembled one complete
+10M-row protobuf entry before invoking the consumer. That retry was stopped
+before publication and is retained only as diagnostic evidence.
+
+Commit `ca502432` corrected the remaining client behavior: the RPC consumer now
+receives each wire chunk directly, while `listTagIndexEntries` keeps its legacy
+full-list semantics. The CLI was rebuilt with SHA-256
+`e2ec180d361d295b835f7a4cda921f45ac0dab7c5e86fb34ab2e6f96f4eff71f` and
+deployed as `pixels-cli-0.2.0-SNAPSHOT-full-streamspill2-20261225.jar`.
+
+The second retry used the same 10M table and did not repeat UPDATE:
+
+```text
+COMPACT -s baseline_1b -t insert_then_update_10m_20261225 -n false -c 1
+Xmx=32G; input-files-per-output=1; read-batch-size=4096
+primary-resolve-parallelism=2; primary-relocate-parallelism=1
+stream-publish=true; dml.tag.columns=<all 60 tag columns>
+```
+
+After 5m11s, CLI RSS remained approximately 171MiB and the new spill files
+had not received their first chunk. Retina stayed around 52.5GiB RSS at high
+CPU. This identifies the remaining gate as the server-side
+`PixelsTagIndex.forEachEntry` aggregation: it materializes the latest-primary-
+key map for a whole logical tag column before the RPC can emit its first
+chunk. The process was stopped before any compaction resolve or publication.
+The table remained intact: ordered readback returned 10,000,000 rows,
+10,000,000 distinct IDs, range 1..10,000,000, and `tag_1_type` NULL for all
+rows; compact-only readback returned 0 rows. Temporary files created by the
+stopped client were removed; no table files or metadata were deleted.
+
+This is a client-memory success but not a physical materialization success.
+The next in-scope engineering step is a server-side raw tag-entry iterator
+that decodes and emits bounded chunks without constructing the whole-column
+latest map, followed by the same first-COMPACT and physical readback gate.
+100M and 1B remain blocked until 10M passes that gate.
