@@ -512,3 +512,34 @@ run is not accepted as a physical-materialization result, but it validates the
 revised memory policy: use actual host pressure and JVM OOM as memory stops,
 while retaining disk capacity and progress as independent hard gates. No
 subsequent UPDATE batch was started; 100M and 1B remain gated.
+
+## 17. Revised OOM policy and the cost of column-wise recovery (2026-12-25)
+
+The fixed process-level RSS/heap stop is now classified as an over-defensive
+warning, not a valid OOM proof. cds20 has about 503 GiB of physical memory;
+during the 100M incremental COMPACT, `MemAvailable` stayed around 376--380 GiB,
+Retina RSS was about 92 GiB, and its heap repeatedly returned from roughly
+17--50 GiB high water after GC. All 60 primary-resolve streams completed. No
+host-memory exhaustion was observed.
+
+The revised policy is:
+
+1. RSS and heap are sampled for trend and alerting, but neither is a standalone
+   stop condition. Memory stops require a real Java OOM, persistent GC failure,
+   or corroborated host pressure (low `MemAvailable` together with swap or
+   major-fault pressure).
+2. Disk capacity remains an independent hard stop. A near-full root filesystem
+   is sufficient to stop the run gracefully, because physical rewrite and
+   publication need temporary and deferred-retirement space even when RAM is
+   healthy.
+3. `dml.tag.columns` can select a subset of tag-index entries, but the tag-aware
+   compactor still rewrites the full source table. Running one subset after
+   another is therefore semantically possible but operationally a repeated
+   full-table rewrite. It is an incremental-maintenance recovery workload, not
+   the agreed single full-COMPACT baseline, and must be reported separately if
+   used.
+
+The next continuation must therefore solve the disk-capacity constraint and
+resume at UPDATE batch 26 without repeating completed UPDATEs. It must not
+reintroduce the old fixed OOM gate or silently substitute repeated
+column-wise COMPACT runs for the formal baseline.
