@@ -8832,6 +8832,20 @@ and finish tail rather than this hint.
 Before this documentation edit, the fetched remote `PROGRESS.md` blob was
 `e60dba0c735c475490b5b432d94c213fbe2a715a`.
 
+### Post-restart 100M recovery correction (2026-12-25)
+
+The later graceful Retina restart must not be recorded as a successful data
+recovery. Its recovery cleanser dropped the saved visibility entries for the
+100M experiment files because the metadata type remained `TEMPORARY_INGEST`.
+Each of the three 100M table paths then contained 240 zero-byte `.pxl` files,
+with zero `REGULAR` metadata files; Trino returned zero rows. A direct
+`TEMPORARY_INGEST` to `REGULAR` update or `addVisibility` would therefore be
+unsafe and was not performed. The 100M UPDATE is paused and the tables require
+reload or restoration from an independent copy after fixing the ingest
+publish/recovery lifecycle. The prior 25M UPDATE prefix is not resumable on
+these table instances. This is a data-lifecycle failure, distinct from the
+revised memory/OOM policy.
+
 ### Incremental COMPACT recovery stopped by disk gate (2026-12-25)
 
 After the explicit strategy change, an incremental COMPACT was started on the
@@ -9004,6 +9018,20 @@ the runtime was not moved to `/dev/shm`; changing the storage medium would
 invalidate this baseline.  After a capacity-safe continuation is available,
 the next operation is batch 26, followed by the existing COMPACT configuration
 and the complete 60-column physical readback.  The 1B level remains paused.
+
+### Capacity cleanup and service restart before continuation (2026-12-25)
+
+Two explicitly named historical failed-recovery directories under `/tmp`,
+created on 2026-10-21, were checked before removal. Their `LOCK` and `LOG`
+files had no open handles and no current process command line referenced them.
+They occupied about 26 GiB in total and were deleted as obsolete temporary
+artifacts; the exact paths, sizes, timestamps and process-reference check are
+recorded in
+`/home/pixels/validation-million-update/runtime/e2e-clean-20261125/cleanup-rocksdb-failed-20261225.txt`.
+Root free space increased from about 22 GiB to about 48 GiB. No baseline table,
+active RocksDB, daemon log, or experiment data was removed. Retina was then
+restarted gracefully and recovered successfully; the active `table-6657` remains
+about 21 GiB, so no WAL was manually deleted. The next UPDATE remains batch 26.
 
 Two old logs in the experiment runtime were then verified to have no process
 holding them open and compressed while preserving their contents as

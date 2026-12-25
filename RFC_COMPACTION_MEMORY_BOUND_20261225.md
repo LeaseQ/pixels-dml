@@ -543,3 +543,40 @@ The next continuation must therefore solve the disk-capacity constraint and
 resume at UPDATE batch 26 without repeating completed UPDATEs. It must not
 reintroduce the old fixed OOM gate or silently substitute repeated
 column-wise COMPACT runs for the formal baseline.
+
+## 18. Safe capacity cleanup before continuation (2026-12-25)
+
+The root filesystem was short on capacity even though host memory was healthy.
+Before continuing the 100M UPDATE, two historical failed-recovery directories
+were independently checked and removed:
+
+```text
+/tmp/rocksdb-failed-20261021-0636   11G
+/tmp/rocksdb-failed-20261021-0744   15G
+```
+
+Both were created on 2026-10-21; their `LOCK` and `LOG` files had no open
+handles, and no current process command line referenced either directory. The
+cleanup recovered about 26 GiB (root free space rose from about 22 GiB to about
+48 GiB). The exact pre-delete evidence is retained in
+`cleanup-rocksdb-failed-20261225.txt` in the runtime. No active RocksDB or
+baseline file was touched. A graceful Retina restart completed recovery, but
+the active `table-6657` remained about 21 GiB, so WAL deletion was not forced.
+
+## 19. Post-restart recovery correction (2026-12-25)
+
+The graceful Retina restart completed process recovery, but it did not restore
+the 100M experiment tables. The recovery cleanser dropped the saved visibility
+entries for their file IDs because the metadata catalog still classified the
+files as `TEMPORARY_INGEST`. A follow-up metadata and filesystem check found,
+for each of the three 100M tables, 240 such files, zero `REGULAR` files, and
+zero-byte physical `.pxl` files. Trino returned zero rows for all three tables.
+
+This is not a valid candidate for a metadata-only repair: promoting the files
+or calling `addVisibility` would publish empty files. The 100M UPDATE must stay
+paused, and the table data must be reloaded or restored from an independent
+copy after the ingest publish/recovery lifecycle is fixed. The 25M UPDATE
+prefix cannot be resumed on these table instances. This incident does not
+change the revised OOM policy; it adds a separate data-lifecycle hard gate:
+never accept a recovered table until physical file sizes, metadata type, and
+row-count readback agree.

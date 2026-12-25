@@ -1342,6 +1342,22 @@ OOM硬失败条件。现场已核实cds20有约503GiB物理内存；本轮COMPAC
 在完成100M剩余UPDATE前，不因旧的固定OOM阈值重跑或重复UPDATE；当前首先解决的是
 可回收的磁盘容量，而不是继续收紧内存门禁。1B仍保持暂停。
 
+2026-12-25 容量清理：核验 `/tmp/rocksdb-failed-20261021-0636` 和
+`/tmp/rocksdb-failed-20261021-0744` 均为历史失败恢复临时目录（创建于10月21日），
+其`LOCK`/`LOG`没有进程占用，当前进程命令行也没有引用；合计约26GiB。已删除这两个
+明确的失败临时副本，并在runtime保留`cleanup-rocksdb-failed-20261225.txt`记录。
+根盘可用空间由约22GiB恢复到约48GiB；基线表、活动RocksDB、daemon日志和实验数据未动。
+随后对Retina做了优雅重启，恢复成功，但`table-6657`仍约21GiB，未手工删除任何WAL。
+
+2026-12-25 重启后复核纠正：上述“恢复成功”仅指Retina进程完成启动，不能作为实验
+数据恢复成功。启动日志显示Recovery cleanser丢弃了100M三张表对应的VisibilityEntry，
+原因是元数据文件类型仍为`TEMPORARY_INGEST`。随后核验三张表各自的240个`.pxl`文件
+均为0字节，`REGULAR`文件数为0，Trino行数均为0；不能直接把这些文件提升为`REGULAR`
+或调用`addVisibility`。100M表的物理数据目前不能作为可恢复基线使用，已暂停UPDATE，
+需要先修复发布/恢复生命周期并重新装载或从独立副本恢复。此前已完成的25M UPDATE前缀
+不再可用于继续这三张表。内存门禁结论仍有效，但本次重启暴露的是数据生命周期门禁，
+不是OOM问题。
+
 2026-12-25 增量COMPACT恢复运行结论：在明确修改策略后，基于已完成的25M UPDATE前缀
 启动了60列增量COMPACT。运行期间未再因CLI/Retina单一RSS或heap软阈值停止；实测宿主机
 `MemAvailable`约376--380GiB，Retina RSS约92GiB，JVM heap在约17--50GiB间随GC回收，
