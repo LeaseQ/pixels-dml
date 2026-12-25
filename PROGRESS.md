@@ -1279,6 +1279,14 @@ Trino物理回读先暴露出插件主jar内嵌旧Pixels Core导致的Decimal se
   单任务工作集。`5e3f42f3` 后10M物理重写约7GiB RSS/4.6GiB heap，说明有界化有效。
 - 100M前保持同一正确性、内存、磁盘和恢复门禁；不要把调大 `Xmx` 或提高并发当作
   内存修复。若100M通过后再做吞吐优化，应单独记录内存与并发对照，不混入正式基线。
+
+2026-12-25 追加现场物理内存核验：在100M UPDATE停止后直接读取cds20的
+`/proc/meminfo`和`free -h`，得到`MemTotal=527,983,720 kB`（约503GiB）、
+`MemAvailable=409,529,704 kB`（约390GiB）、swap总量8GiB（已用约2.3GiB），
+CPU为80线程。由此澄清：此前所称“内存爆”是CLI/Retina进程的Xmx、RSS和安全门禁，
+不是已核实的整机物理内存耗尽；10M最终失败尝试是在heap约28.7GiB、Xmx32GiB
+附近主动停止，未等到该轮OOM。更早的独立候选/恢复尝试确有Java OOM记录，但不能
+拿来证明本次正式10M物理重写耗尽了cds20物理内存。
 2026-12-25 完成100M阶段的两条INSERT门禁。`insert_null_100m_20261225`为空表
 写入100,000,000行，Trino query `20261225_111254_00009_2285d`，execution
 elapsed=571.838s，physicalWrittenBytes=5,879,243,159；60个标签列全NULL校验通过。

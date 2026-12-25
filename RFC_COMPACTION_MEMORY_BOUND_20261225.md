@@ -422,3 +422,33 @@ and primary resolve now pass, while physical rewrite still retains enough
 state to approach the 32 GiB client heap limit. 100M and 1B remain paused;
 the next in-scope engineering step is to bound physical rewrite state without
 changing the agreed experiment semantics.
+
+## 14. Direct host-memory verification and incremental compact option (2026-12-25)
+
+After the 100M UPDATE capacity stop, cds20 was checked directly rather than
+inferring host memory from Java `Xmx`.  The live values were:
+
+```text
+MemTotal     = 527,983,720 kB  (~503 GiB)
+MemAvailable = 409,529,704 kB  (~390 GiB)
+SwapTotal   =   8,388,604 kB  (~8 GiB)
+SwapFree    =   5,928,756 kB
+nproc        = 80
+```
+
+The earlier phrase “memory explosion” therefore needs to be precise: the
+10M physical-rewrite attempts were stopped at a process-level CLI/Retina
+heap/RSS safety gate, not after proving that the host had exhausted physical
+RAM.  The final pre-fix 10M attempt reached about 28.7 GiB heap used with a
+32 GiB CLI heap and was stopped before OOM.  Some older isolated candidate or
+recovery attempts did emit Java OOM, but that is not evidence that this formal
+10M run exhausted cds20's 503 GiB of physical memory.
+
+It is technically possible to run waves of `UPDATE -> COMPACT`, for example
+ten 1M UPDATEs followed by one COMPACT, then repeat.  This can bound the tag
+index and compaction working set, but it is a different incremental-maintenance
+workload: it adds repeated physical rewrites, publication and recovery points,
+and may require enough temporary space for each rewrite.  It cannot be mixed
+silently into the single-UPDATE/full-COMPACT baseline.  It would need an
+explicitly separate result with UPDATE time, each COMPACT time, and the total
+number of rewrites reported independently.
