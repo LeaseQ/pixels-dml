@@ -251,3 +251,31 @@ The 10M stage is therefore only partially accepted: both INSERT arms pass, but
 baseline. This fallback timeout is retained as failure evidence and must not be
 compared with the 1M exact-route metric or used to start 100M/1B. Disk remained
 at approximately 66--67GB free during the run.
+
+## 10M exact UPDATE chunks and COMPACT memory gate (2026-12-25)
+
+The connector source confirms that the exact path has a hard
+`MAX_INDEX_UPDATE_KEYS=1_000_000` limit. Therefore a single 10M range cannot
+represent the intended exact UPDATE: it necessarily falls into `merge_fallback`.
+To complete the 10M UPDATE phase without changing the route or introducing a
+new optimization, the same 60-column assignment was issued as ten consecutive,
+non-overlapping exact ranges: 1..1,000,000 through 9,000,001..10,000,000.
+
+All ten statements succeeded. Query IDs were
+`20261225_003837_00002_5i88v` through `20261225_003951_00011_5i88v`; every log
+entry reported `exact_eligible=true`, `rpc_count=1`, 1,000,000 affected rows,
+and a 10,001,559-byte request. The sum of connector `total_ms` was
+81,766.762ms; client wall time for the ten-statement UPDATE phase was about
+85s. This is one 10M UPDATE phase, not ten repeat measurements.
+
+The subsequent first COMPACT was started with the accepted 60-column,
+single-output configuration. It reached the streamed Tag Index collection
+phase but was safely stopped when the CLI RSS reached 28.5GiB (Retina RSS was
+about 54.4GiB); no OOM occurred and disk remained at about 60GB free. The CLI
+had not emitted a compaction resolve or publication metric. After stopping,
+the default ordered-path readback remained 10,000,000 rows with unique IDs and
+all checked tag columns NULL, while compact-only path readback returned zero
+rows. Thus no compact layout was published and this 10M UPDATE phase still
+lacks an accepted physical materialization gate. The 10M UPDATE mutation
+metrics are retained; the COMPACT result is a memory-gate failure, not a
+successful baseline.

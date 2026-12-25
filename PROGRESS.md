@@ -1159,3 +1159,13 @@ INSERT_THEN_UPDATE（UPDATE→COMPACT→physical readback）均已通过；10M�
 事后查询确认表仍为完整NULL副本（10M行、ID唯一、检查列全NULL），未执行COMPACT。
 因此10M仅INSERT两臂通过，UPDATE/物化臂失败，不进入100M或1B，也不把该次
 fallback耗时当作可信UPDATE基线；失败证据已写入RFC。
+
+随后定位到Connector exact UPDATE 的代码上限：`MAX_INDEX_UPDATE_KEYS=1,000,000`。
+为完成10M UPDATE阶段而不改变路由，将同一组60列赋值拆成10个连续且不重叠的
+1M精确范围。10个query全部返回1,000,000行，日志全部为`exact_eligible=true`、
+`rpc_count=1`、每次request_bytes=10,001,559；connector total_ms合计
+81,766.762，十条语句客户端总墙钟约85秒。随后首轮10M COMPACT进入流式Tag Index
+收集，但CLI RSS达到28.5GiB时按安全门禁停止，Retina约54.4GiB、磁盘约60GB可用；
+没有OOM，也没有输出COMPACT resolve/publication指标。中止后ordered path仍为
+10M行且检查标签全NULL，compact-only path为0行，确认没有发布compact布局。
+因此10M UPDATE mutation通过，物理物化门禁仍失败；不进入100M/1B。
