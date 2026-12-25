@@ -98,8 +98,7 @@ final class PixelsTagCompactor
     /** Updates grouped by physical file and row group to avoid allocating a Location for every source row. */
     private final Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup;
     private final Set<String> updateColumnNames;
-    private final Map<Long, IndexProto.IndexKey> primaryKeysByRowId;
-    private final Map<Long, IndexProto.RowLocation> relocatedLocations = new HashMap<>();
+    private RelocationSpill relocationSpill;
     private final IndexService indexService;
     private final long primaryTableId;
     private final long primaryIndexId;
@@ -215,6 +214,140 @@ final class PixelsTagCompactor
         }
     }
 
+    /**
+     * Disk-backed relocation records for one physical compact output.
+     * Keeping the source row id, resolved primary key, and output row location
+     * in a sequential spill avoids retaining millions of protobuf/map objects
+     * until metadata publication.
+     */
+    static final class RelocationSpill
+    {
+        @FunctionalInterface
+        interface Consumer
+        {
+            void accept(long rowId, IndexProto.IndexKey primaryKey, IndexProto.RowLocation location)
+                    throws IOException, IndexException, MetadataException;
+        }
+
+        private static final int BUFFER_SIZE = 1024 * 1024;
+        private final Path path;
+        private DataOutputStream output;
+        private long recordCount;
+
+        private RelocationSpill() throws IOException
+        {
+            this.path = Files.createTempFile("pixels-compact-relocation-", ".bin");
+            this.output = new DataOutputStream(new BufferedOutputStream(
+                    Files.newOutputStream(path), BUFFER_SIZE));
+        }
+
+        static RelocationSpill create() throws IOException
+        {
+            return new RelocationSpill();
+        }
+
+        void append(long rowId, IndexProto.IndexKey primaryKey, IndexProto.RowLocation location)
+                throws IOException
+        {
+            requireNonNull(primaryKey, "primaryKey is null");
+            requireNonNull(location, "location is null");
+            if (output == null)
+            {
+                throw new IOException("relocation spill is already closed");
+            }
+            byte[] keyBytes = primaryKey.toByteArray();
+            output.writeInt(keyBytes.length);
+            output.write(keyBytes);
+            output.writeLong(rowId);
+            output.writeInt(location.getRgId());
+            output.writeInt(location.getRgRowOffset());
+            recordCount++;
+        }
+
+        long size()
+        {
+            return recordCount;
+        }
+
+        boolean isEmpty()
+        {
+            return recordCount == 0;
+        }
+
+        void finish() throws IOException
+        {
+            if (output != null)
+            {
+                output.flush();
+                output.close();
+                output = null;
+            }
+        }
+
+        void forEach(Consumer consumer) throws IOException, IndexException, MetadataException
+        {
+            requireNonNull(consumer, "consumer is null");
+            finish();
+            try (DataInputStream input = new DataInputStream(new BufferedInputStream(
+                    Files.newInputStream(path), BUFFER_SIZE)))
+            {
+                while (true)
+                {
+                    final int keyLength;
+                    try
+                    {
+                        keyLength = input.readInt();
+                    }
+                    catch (java.io.EOFException endOfFile)
+                    {
+                        break;
+                    }
+                    if (keyLength <= 0)
+                    {
+                        throw new IOException("invalid relocation primary-key length: " + keyLength);
+                    }
+                    byte[] keyBytes = input.readNBytes(keyLength);
+                    if (keyBytes.length != keyLength)
+                    {
+                        throw new IOException("truncated relocation primary-key record");
+                    }
+                    long rowId = input.readLong();
+                    int rowGroupId = input.readInt();
+                    int rowOffset = input.readInt();
+                    consumer.accept(rowId, IndexProto.IndexKey.parseFrom(keyBytes),
+                            IndexProto.RowLocation.newBuilder()
+                                    .setRgId(rowGroupId)
+                                    .setRgRowOffset(rowOffset)
+                                    .build());
+                }
+            }
+        }
+
+        void cleanup()
+        {
+            try
+            {
+                if (output != null)
+                {
+                    output.close();
+                    output = null;
+                }
+            }
+            catch (IOException ignored)
+            {
+                // Best effort cleanup after a failed compaction.
+            }
+            try
+            {
+                Files.deleteIfExists(path);
+            }
+            catch (IOException e)
+            {
+                System.err.println("failed to delete relocation spill: " + path);
+            }
+        }
+    }
+
     private PixelsTagCompactor(
             List<String> sourcePaths,
             Storage inputStorage,
@@ -243,11 +376,11 @@ final class PixelsTagCompactor
         this.updatesByFileAndRowGroup = requireNonNull(
                 updatesByFileAndRowGroup, "updatesByFileAndRowGroup is null");
         this.updateColumnNames = collectUpdateColumnNames(this.updatesByFileAndRowGroup);
-        // Tag rows are resolved before the rewrite; source rows are resolved in
-        // bounded batches while they are read, so this map must remain mutable
-        // until compact() has finished.
-        this.primaryKeysByRowId = new HashMap<>(requireNonNull(primaryKeysByRowId,
-                "primaryKeysByRowId is null"));
+        // The legacy map argument is retained for the unit-test construction
+        // path. Physical compaction writes source-row relocation records to a
+        // disk spill instead of retaining one key and one location object per
+        // source row in the Java heap.
+        requireNonNull(primaryKeysByRowId, "primaryKeysByRowId is null");
         this.indexService = requireNonNull(indexService, "indexService is null");
         this.primaryTableId = primaryTableId;
         this.primaryIndexId = primaryIndexId;
@@ -753,7 +886,7 @@ final class PixelsTagCompactor
 
     Map<Long, IndexProto.IndexKey> getPrimaryKeysByRowId()
     {
-        return primaryKeysByRowId;
+        return java.util.Collections.emptyMap();
     }
 
     long getPrimaryResolveRowCount()
@@ -790,6 +923,8 @@ final class PixelsTagCompactor
         {
             throw new IllegalArgumentException("sourcePaths is empty");
         }
+
+        relocationSpill = RelocationSpill.create();
 
         TypeDescription schema;
         io.pixelsdb.pixels.core.PixelsProto.CompressionKind compressionKind;
@@ -857,6 +992,7 @@ final class PixelsTagCompactor
                 .build();
         ExecutorService primaryResolveExecutor = PRIMARY_RESOLVE_PARALLELISM > 1 ?
                 Executors.newFixedThreadPool(PRIMARY_RESOLVE_PARALLELISM) : null;
+        boolean completed = false;
         try
         {
             OutputRowPosition outputPosition = new OutputRowPosition();
@@ -869,11 +1005,14 @@ final class PixelsTagCompactor
             // PixelsWriterImpl finalizes the last row group while closing the
             // writer. Read the count only after close so the metadata catalog
             // does not publish a compact file with numRowGroup=0.
+            relocationSpill.finish();
+            completed = true;
             return writer.getNumRowGroup();
         }
         catch (IOException | RuntimeException e)
         {
             writer.abort();
+            relocationSpill.cleanup();
             throw e;
         }
         finally
@@ -881,6 +1020,10 @@ final class PixelsTagCompactor
             if (primaryResolveExecutor != null)
             {
                 primaryResolveExecutor.shutdownNow();
+            }
+            if (!completed && relocationSpill != null)
+            {
+                relocationSpill.cleanup();
             }
         }
     }
@@ -1091,11 +1234,12 @@ final class PixelsTagCompactor
             List<IndexProto.IndexKey> primaryKeys,
             List<IndexProto.RowLocation> outputLocations,
             PrimaryResolutionResult result)
+            throws IOException
     {
         primaryResolveNanos += result.rpcNanos;
         primaryResolveRpcCount++;
         primaryResolveRowCount += result.entries.size();
-        recordResolvedRows(result.entries, outputLocations, relocatedLocations, primaryKeysByRowId);
+        recordResolvedRowsToSpill(result.entries, outputLocations, relocationSpill);
     }
 
     private void resolveAndRecordPrimaryRows(
@@ -1144,6 +1288,30 @@ final class PixelsTagCompactor
         }
     }
 
+    private static void recordResolvedRowsToSpill(
+            List<IndexProto.ResolvePrimaryEntry> resolvedEntries,
+            List<IndexProto.RowLocation> outputLocations,
+            RelocationSpill relocationSpill)
+            throws IOException
+    {
+        requireNonNull(resolvedEntries, "resolvedEntries is null");
+        requireNonNull(outputLocations, "outputLocations is null");
+        requireNonNull(relocationSpill, "relocationSpill is null");
+        if (resolvedEntries.size() != outputLocations.size())
+        {
+            throw new IllegalArgumentException("primary resolve response size does not match the source batch");
+        }
+        for (int i = 0; i < resolvedEntries.size(); i++)
+        {
+            IndexProto.ResolvePrimaryEntry resolved = resolvedEntries.get(i);
+            if (resolved.getRowId() < 0 || !resolved.hasIndexKey())
+            {
+                throw new IllegalArgumentException("primary resolve response contains an invalid row");
+            }
+            relocationSpill.append(resolved.getRowId(), resolved.getIndexKey(), outputLocations.get(i));
+        }
+    }
+
     private int[] resolvePrimaryKeyOrdinals(TypeDescription schema)
     {
         int[] ordinals = new int[primaryKeyColumnNames.size()];
@@ -1175,9 +1343,16 @@ final class PixelsTagCompactor
 
     Map<Long, IndexProto.RowLocation> getRelocatedLocations()
     {
-        // Ownership transfers to CompactionResult immediately after compact()
-        // returns; copying millions of entries here doubles peak compaction memory.
-        return relocatedLocations;
+        return java.util.Collections.emptyMap();
+    }
+
+    RelocationSpill getRelocationSpill()
+    {
+        if (relocationSpill == null)
+        {
+            throw new IllegalStateException("relocation spill is not initialized");
+        }
+        return relocationSpill;
     }
 
     static final class OutputRowPosition

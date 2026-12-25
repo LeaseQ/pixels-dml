@@ -74,6 +74,9 @@ public class CompactExecutor implements CommandExecutor
 {
     /** Keep relocation RPCs comfortably below the configured gRPC message limit. */
     static final int MAX_PRIMARY_RELOCATION_ENTRIES_PER_RPC = 16_384;
+    /** Bound the number of relocation protobufs retained per index bucket while replaying a spill. */
+    static final int PRIMARY_RELOCATION_BUFFER_ENTRIES_PER_BUCKET = Math.max(256, Integer.getInteger(
+            "pixels.compact.primary-relocate-buffer-entries", 2_048));
     /** Experimental opt-in parallelism for independent primary-index buckets. */
     static final int PRIMARY_RELOCATE_PARALLELISM = Math.max(1, Integer.getInteger(
             "pixels.compact.primary-relocate-parallelism", 1));
@@ -422,6 +425,7 @@ public class CompactExecutor implements CommandExecutor
                     int numRowGroup;
                     Map<Long, IndexProto.RowLocation> relocatedLocations = java.util.Collections.emptyMap();
                     Map<Long, IndexProto.IndexKey> primaryKeysByRowId = java.util.Collections.emptyMap();
+                    PixelsTagCompactor.RelocationSpill relocationSpill = null;
                     long primaryResolveRowCount = 0L;
                     int primaryResolveRpcCount = 0;
                     long primaryResolveNanos = 0L;
@@ -433,8 +437,7 @@ public class CompactExecutor implements CommandExecutor
                                 indexService, primaryKeyColumnNames, primaryKeyTypes, metadataService,
                                 blockSize, replication);
                         numRowGroup = pixelsTagCompactor.compact();
-                        relocatedLocations = pixelsTagCompactor.getRelocatedLocations();
-                        primaryKeysByRowId = pixelsTagCompactor.getPrimaryKeysByRowId();
+                        relocationSpill = pixelsTagCompactor.getRelocationSpill();
                         primaryResolveRowCount = pixelsTagCompactor.getPrimaryResolveRowCount();
                         primaryResolveRpcCount = pixelsTagCompactor.getPrimaryResolveRpcCount();
                         primaryResolveNanos = pixelsTagCompactor.getPrimaryResolveNanos();
@@ -473,7 +476,7 @@ public class CompactExecutor implements CommandExecutor
                     }
                     CompactionResult result = new CompactionResult(
                             compactFile, finalTargetPath, finalOldFileIds,
-                            relocatedLocations, primaryKeysByRowId,
+                            relocatedLocations, primaryKeysByRowId, relocationSpill,
                             primaryResolveRowCount, primaryResolveRpcCount, primaryResolveNanos,
                             System.nanoTime() - rewriteStartNanos);
                     if (streamTagPublish)
@@ -482,8 +485,15 @@ public class CompactExecutor implements CommandExecutor
                         // retain another relocation map. This keeps 1B-row
                         // tag-aware compaction bounded without changing the
                         // normal all-results publish path.
-                        publishCompactionResults(List.of(result), indexService, primaryTableId,
-                                primaryIndexId, metadataPublication, cleanupAt);
+                        try
+                        {
+                            publishCompactionResults(List.of(result), indexService, primaryTableId,
+                                    primaryIndexId, metadataPublication, cleanupAt);
+                        }
+                        finally
+                        {
+                            result.cleanupRelocationSpill();
+                        }
                         relocatedLocations.clear();
                         primaryKeysByRowId.clear();
                     }
@@ -512,8 +522,15 @@ public class CompactExecutor implements CommandExecutor
         long publishStartNanos = System.nanoTime();
         if (useTagCompactor && !streamTagPublish)
         {
-            publishCompactionResults(results, indexService, primaryTableId, primaryIndexId,
-                    metadataPublication, cleanupAt);
+            try
+            {
+                publishCompactionResults(results, indexService, primaryTableId, primaryIndexId,
+                        metadataPublication, cleanupAt);
+            }
+            finally
+            {
+                results.forEach(CompactionResult::cleanupRelocationSpill);
+            }
         }
         else if (!useTagCompactor)
         {
@@ -683,11 +700,21 @@ public class CompactExecutor implements CommandExecutor
                 primaryResolveRpcCount += result.primaryResolveRpcCount();
                 primaryResolveNanos += result.primaryResolveNanos();
                 long fileId = fileIds.get(result);
-                relocationRpcCount += updatePrimaryIndexLocations(
-                        indexService, tableId, indexId, fileId,
-                        result.relocatedLocations(), result.primaryKeysByRowId(),
-                        PRIMARY_RELOCATE_PARALLELISM);
-                relocatedRowCount += result.relocatedLocations().size();
+                if (result.relocationSpill() != null)
+                {
+                    relocationRpcCount += updatePrimaryIndexLocations(
+                            indexService, tableId, indexId, fileId,
+                            result.relocationSpill());
+                    relocatedRowCount += result.relocationSpill().size();
+                }
+                else
+                {
+                    relocationRpcCount += updatePrimaryIndexLocations(
+                            indexService, tableId, indexId, fileId,
+                            result.relocatedLocations(), result.primaryKeysByRowId(),
+                            PRIMARY_RELOCATE_PARALLELISM);
+                    relocatedRowCount += result.relocatedLocations().size();
+                }
             }
             System.out.println("[PIXELS_COMPACTION_RESOLVE_METRIC] rows=" + primaryResolveRowCount +
                     " resolve_rpc_count=" + primaryResolveRpcCount +
@@ -715,6 +742,59 @@ public class CompactExecutor implements CommandExecutor
      * called the single-entry RPC once per row, making a million-row
      * compaction a million network round trips.
      */
+    static int updatePrimaryIndexLocations(
+            IndexService indexService,
+            long tableId,
+            long indexId,
+            long fileId,
+            PixelsTagCompactor.RelocationSpill relocationSpill)
+            throws IndexException, MetadataException
+    {
+        requireNonNull(indexService, "indexService is null");
+        requireNonNull(relocationSpill, "relocationSpill is null");
+        if (relocationSpill.isEmpty())
+        {
+            return 0;
+        }
+
+        Map<Integer, List<IndexProto.PrimaryIndexEntry>> entriesByBucket = new LinkedHashMap<>();
+        int[] rpcCount = {0};
+        try
+        {
+            relocationSpill.forEach((rowId, primaryKey, location) -> {
+                int bucketId = io.pixelsdb.pixels.common.utils.IndexUtils
+                        .getBucketIdFromByteBuffer(primaryKey.getKey());
+                List<IndexProto.PrimaryIndexEntry> entries = entriesByBucket
+                        .computeIfAbsent(bucketId, ignored -> new ArrayList<>());
+                entries.add(IndexProto.PrimaryIndexEntry.newBuilder()
+                        .setIndexKey(primaryKey)
+                        .setRowId(rowId)
+                        .setRowLocation(location.toBuilder().setFileId(fileId).build())
+                        .build());
+                if (entries.size() >= PRIMARY_RELOCATION_BUFFER_ENTRIES_PER_BUCKET)
+                {
+                    rpcCount[0] += updatePrimaryIndexBucket(indexService, tableId, indexId, fileId,
+                            entries, bucketId);
+                    entries.clear();
+                }
+            });
+        }
+        catch (IOException e)
+        {
+            throw new MetadataException("failed to read compacted primary relocation spill", e);
+        }
+        for (Map.Entry<Integer, List<IndexProto.PrimaryIndexEntry>> bucket : entriesByBucket.entrySet())
+        {
+            if (!bucket.getValue().isEmpty())
+            {
+                rpcCount[0] += updatePrimaryIndexBucket(indexService, tableId, indexId, fileId,
+                        bucket.getValue(), bucket.getKey());
+            }
+        }
+        entriesByBucket.clear();
+        return rpcCount[0];
+    }
+
     static int updatePrimaryIndexLocations(
             IndexService indexService,
             long tableId,
@@ -923,6 +1003,7 @@ public class CompactExecutor implements CommandExecutor
         private final List<Long> oldFileIds;
         private final Map<Long, IndexProto.RowLocation> relocatedLocations;
         private final Map<Long, IndexProto.IndexKey> primaryKeysByRowId;
+        private final PixelsTagCompactor.RelocationSpill relocationSpill;
         private final long primaryResolveRowCount;
         private final int primaryResolveRpcCount;
         private final long primaryResolveNanos;
@@ -948,6 +1029,7 @@ public class CompactExecutor implements CommandExecutor
                 Map<Long, IndexProto.IndexKey> primaryKeysByRowId)
         {
             this(file, path, oldFileIds, relocatedLocations, primaryKeysByRowId,
+                    null,
                     0L, 0, 0L, 0L);
         }
 
@@ -955,6 +1037,7 @@ public class CompactExecutor implements CommandExecutor
                 List<Long> oldFileIds,
                 Map<Long, IndexProto.RowLocation> relocatedLocations,
                 Map<Long, IndexProto.IndexKey> primaryKeysByRowId,
+                PixelsTagCompactor.RelocationSpill relocationSpill,
                 long primaryResolveRowCount,
                 int primaryResolveRpcCount,
                 long primaryResolveNanos,
@@ -965,6 +1048,7 @@ public class CompactExecutor implements CommandExecutor
             this.oldFileIds = List.copyOf(oldFileIds);
             this.relocatedLocations = relocatedLocations;
             this.primaryKeysByRowId = primaryKeysByRowId;
+            this.relocationSpill = relocationSpill;
             this.primaryResolveRowCount = primaryResolveRowCount;
             this.primaryResolveRpcCount = primaryResolveRpcCount;
             this.primaryResolveNanos = primaryResolveNanos;
@@ -994,6 +1078,19 @@ public class CompactExecutor implements CommandExecutor
         private Map<Long, IndexProto.IndexKey> primaryKeysByRowId()
         {
             return primaryKeysByRowId;
+        }
+
+        private PixelsTagCompactor.RelocationSpill relocationSpill()
+        {
+            return relocationSpill;
+        }
+
+        private void cleanupRelocationSpill()
+        {
+            if (relocationSpill != null)
+            {
+                relocationSpill.cleanup();
+            }
         }
 
         private long primaryResolveRowCount()
