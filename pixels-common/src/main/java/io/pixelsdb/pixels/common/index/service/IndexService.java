@@ -121,6 +121,26 @@ public interface IndexService
                 "listTagIndexEntries is not supported by this IndexService scheme");
     }
 
+    /**
+     * Visit tag-index entries one at a time. Implementations should not retain
+     * the complete tag-index snapshot while invoking the consumer.
+     */
+    @FunctionalInterface
+    interface TagIndexEntryConsumer
+    {
+        void accept(IndexProto.TagIndexEntry entry) throws IndexException;
+    }
+
+    default void forEachTagIndexEntry(long tableId, long indexId,
+            TagIndexEntryConsumer consumer) throws IndexException
+    {
+        java.util.Objects.requireNonNull(consumer, "consumer is null");
+        for (IndexProto.TagIndexEntry entry : listTagIndexEntries(tableId, indexId))
+        {
+            consumer.accept(entry);
+        }
+    }
+
     /** Resolve primary keys to their row ids and current main-index locations. */
     default List<IndexProto.ResolvePrimaryEntry> resolvePrimaryEntries(long tableId, long indexId,
             List<IndexProto.IndexKey> keys) throws IndexException

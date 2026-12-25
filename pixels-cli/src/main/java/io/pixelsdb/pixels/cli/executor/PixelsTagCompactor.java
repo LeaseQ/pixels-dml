@@ -45,7 +45,13 @@ import io.pixelsdb.pixels.index.IndexProto;
 import com.google.protobuf.ByteString;
 
 import java.io.IOException;
+import java.io.BufferedInputStream;
+import java.io.BufferedOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.ArrayDeque;
 import java.util.Arrays;
@@ -70,6 +76,8 @@ final class PixelsTagCompactor
     /** Larger batches reduce per-batch vector and primary-key encoding overhead during physical rewrite. */
     private static final int READ_BATCH_SIZE = Math.max(1024,
             Integer.getInteger("pixels.compact.read-batch-size", 4096));
+    /** Bound the protobuf and byte-array object graph retained while resolving tag-index keys. */
+    private static final int TAG_SPILL_BUFFER_SIZE = 1024 * 1024;
     /** Keep source-row resolution requests bounded for wide or composite primary keys. */
     static final int MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC = 16_384;
     /** Experimental opt-in parallelism for independent tag snapshot and source-row resolutions. */
@@ -119,6 +127,7 @@ final class PixelsTagCompactor
          */
         private final Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> updatesByFileAndRowGroup;
         private final int taggedRowCount;
+        private final int tagEntryCount;
         private final int primaryResolveRowCount;
         private final int primaryResolveRpcCount;
         private final long primaryResolveNanos;
@@ -126,6 +135,7 @@ final class PixelsTagCompactor
         private TagIndexSnapshot(
                 Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates,
                 int taggedRowCount,
+                int tagEntryCount,
                 int primaryResolveRowCount,
                 int primaryResolveRpcCount,
                 long primaryResolveNanos)
@@ -137,6 +147,24 @@ final class PixelsTagCompactor
             this.updatesByFileAndRowGroup = groupUpdatesByFileAndRowGroup(
                     requireNonNull(updates, "updates is null"));
             this.taggedRowCount = taggedRowCount;
+            this.tagEntryCount = tagEntryCount;
+            this.primaryResolveRowCount = primaryResolveRowCount;
+            this.primaryResolveRpcCount = primaryResolveRpcCount;
+            this.primaryResolveNanos = primaryResolveNanos;
+        }
+
+        private TagIndexSnapshot(
+                Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> groupedUpdates,
+                int taggedRowCount,
+                int tagEntryCount,
+                int primaryResolveRowCount,
+                int primaryResolveRpcCount,
+                long primaryResolveNanos,
+                boolean alreadyGrouped)
+        {
+            this.updatesByFileAndRowGroup = requireNonNull(groupedUpdates, "groupedUpdates is null");
+            this.taggedRowCount = taggedRowCount;
+            this.tagEntryCount = tagEntryCount;
             this.primaryResolveRowCount = primaryResolveRowCount;
             this.primaryResolveRpcCount = primaryResolveRpcCount;
             this.primaryResolveNanos = primaryResolveNanos;
@@ -164,6 +192,11 @@ final class PixelsTagCompactor
         int getTaggedRowCount()
         {
             return taggedRowCount;
+        }
+
+        int getTagEntryCount()
+        {
+            return tagEntryCount;
         }
 
         int getPrimaryResolveRowCount()
@@ -433,8 +466,217 @@ final class PixelsTagCompactor
         }
         Map<PixelsTagCompactionUpdateMap.Location, Map<String, byte[]>> updates =
                 PixelsTagCompactionUpdateMap.build(entries, rowLocations);
-        return new TagIndexSnapshot(updates, primaryKeyRowIds.size(),
+        return new TagIndexSnapshot(updates, primaryKeyRowIds.size(), tagEntries.size(),
                 resolvedRowCount, resolveRpcCount, resolveNanos);
+    }
+
+    /**
+     * Build the tag snapshot without retaining the complete streamed protobuf
+     * entries.  The entry payload is spilled as column/tag plus integer key
+     * ordinals; the unique primary-key bytes are spilled once and resolved in
+     * bounded RPC batches.  This is deliberately separate from the list-based
+     * helper above so the small existing unit-test path remains unchanged.
+     */
+    static TagIndexSnapshot prepareTagIndexSnapshot(
+            IndexService indexService,
+            long primaryTableId,
+            long primaryIndexId,
+            List<String> configuredTagColumns)
+            throws IndexException
+    {
+        requireNonNull(indexService, "indexService is null");
+        requireNonNull(configuredTagColumns, "configuredTagColumns is null");
+
+        Path entrySpill = null;
+        Path keySpill = null;
+        Map<ByteBuffer, Integer> keyOrdinals = new HashMap<>();
+        int[] entryCount = new int[1];
+        try
+        {
+            entrySpill = Files.createTempFile("pixels-tag-entries-", ".bin");
+            keySpill = Files.createTempFile("pixels-tag-keys-", ".bin");
+            try (DataOutputStream entryOutput = new DataOutputStream(new BufferedOutputStream(
+                    Files.newOutputStream(entrySpill), TAG_SPILL_BUFFER_SIZE));
+                 DataOutputStream keyOutput = new DataOutputStream(new BufferedOutputStream(
+                         Files.newOutputStream(keySpill), TAG_SPILL_BUFFER_SIZE)))
+            {
+                indexService.forEachTagIndexEntry(primaryTableId, primaryIndexId, entry -> {
+                    if (!entry.getColumnName().isEmpty() && configuredTagColumns.stream().noneMatch(
+                            name -> name.equalsIgnoreCase(entry.getColumnName())))
+                    {
+                        return;
+                    }
+                    try
+                    {
+                        entryOutput.writeUTF(entry.getColumnName());
+                        byte[] tag = entry.getTag().toByteArray();
+                        entryOutput.writeInt(tag.length);
+                        entryOutput.write(tag);
+                        entryOutput.writeInt(entry.getPrimaryKeysCount());
+                        for (ByteString encodedPrimaryKey : entry.getPrimaryKeysList())
+                        {
+                            byte[] keyBytes = encodedPrimaryKey.toByteArray();
+                            ByteBuffer key = ByteBuffer.wrap(keyBytes);
+                            Integer ordinal = keyOrdinals.get(key);
+                            if (ordinal == null)
+                            {
+                                ordinal = keyOrdinals.size();
+                                keyOrdinals.put(key, ordinal);
+                                keyOutput.writeInt(keyBytes.length);
+                                keyOutput.write(keyBytes);
+                            }
+                            entryOutput.writeInt(ordinal);
+                        }
+                        entryCount[0]++;
+                    }
+                    catch (IOException e)
+                    {
+                        throw new IndexException("failed to spill streamed tag index entry", e);
+                    }
+                });
+                entryOutput.flush();
+                keyOutput.flush();
+            }
+
+            int keyCount = keyOrdinals.size();
+            keyOrdinals.clear();
+            long[] fileIds = new long[keyCount];
+            int[] rowGroupIds = new int[keyCount];
+            int[] rowOffsets = new int[keyCount];
+            int resolveRpcCount = 0;
+            int resolvedRowCount = 0;
+            long resolveStart = System.nanoTime();
+            try (DataInputStream keyInput = new DataInputStream(new BufferedInputStream(
+                    Files.newInputStream(keySpill), TAG_SPILL_BUFFER_SIZE)))
+            {
+                int ordinal = 0;
+                while (ordinal < keyCount)
+                {
+                    List<IndexProto.IndexKey> batch = new ArrayList<>(MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC);
+                    while (ordinal + batch.size() < keyCount && batch.size() < MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC)
+                    {
+                        int keyLength = keyInput.readInt();
+                        if (keyLength < 0)
+                        {
+                            throw new IllegalArgumentException("negative spilled primary-key length");
+                        }
+                        byte[] keyBytes = keyInput.readNBytes(keyLength);
+                        if (keyBytes.length != keyLength)
+                        {
+                            throw new IOException("truncated spilled primary-key record");
+                        }
+                        batch.add(IndexProto.IndexKey.newBuilder()
+                                .setTableId(primaryTableId)
+                                .setIndexId(primaryIndexId)
+                                .setKey(ByteString.copyFrom(keyBytes))
+                                .setTimestamp(Long.MAX_VALUE)
+                                .build());
+                    }
+                    List<IndexProto.ResolvePrimaryEntry> resolved =
+                            resolvePrimaryBatch(indexService, primaryTableId, primaryIndexId, batch);
+                    if (resolved.size() != batch.size())
+                    {
+                        throw new IllegalArgumentException("primary resolve response size does not match spilled tag keys");
+                    }
+                    for (int i = 0; i < resolved.size(); i++)
+                    {
+                        IndexProto.ResolvePrimaryEntry row = resolved.get(i);
+                        if (row.getRowId() < 0 || !row.hasIndexKey() || !row.hasRowLocation() ||
+                                !row.getIndexKey().getKey().equals(batch.get(i).getKey()))
+                        {
+                            throw new IllegalArgumentException("primary resolve response does not match spilled tag key");
+                        }
+                        IndexProto.RowLocation location = row.getRowLocation();
+                        fileIds[ordinal + i] = location.getFileId();
+                        rowGroupIds[ordinal + i] = location.getRgId();
+                        rowOffsets[ordinal + i] = location.getRgRowOffset();
+                    }
+                    ordinal += batch.size();
+                    resolvedRowCount += resolved.size();
+                    resolveRpcCount++;
+                }
+            }
+            long resolveNanos = System.nanoTime() - resolveStart;
+
+            Map<Long, Map<Integer, Map<Integer, Map<String, byte[]>>>> grouped = new HashMap<>();
+            try (DataInputStream entryInput = new DataInputStream(new BufferedInputStream(
+                    Files.newInputStream(entrySpill), TAG_SPILL_BUFFER_SIZE)))
+            {
+                for (int entryOrdinal = 0; entryOrdinal < entryCount[0]; entryOrdinal++)
+                {
+                    String columnName = entryInput.readUTF();
+                    int tagLength = entryInput.readInt();
+                    if (tagLength < 0)
+                    {
+                        throw new IllegalArgumentException("negative spilled tag length");
+                    }
+                    byte[] tag = entryInput.readNBytes(tagLength);
+                    if (tag.length != tagLength)
+                    {
+                        throw new IOException("truncated spilled tag record");
+                    }
+                    int primaryKeyCount = entryInput.readInt();
+                    if (primaryKeyCount < 0)
+                    {
+                        throw new IllegalArgumentException("negative spilled tag primary-key count");
+                    }
+                    for (int i = 0; i < primaryKeyCount; i++)
+                    {
+                        int ordinal = entryInput.readInt();
+                        if (ordinal < 0 || ordinal >= keyCount)
+                        {
+                            throw new IllegalArgumentException("spilled tag key ordinal is out of range: " + ordinal);
+                        }
+                        Map<Integer, Map<Integer, Map<String, byte[]>>> rowGroups = grouped
+                                .computeIfAbsent(fileIds[ordinal], ignored -> new HashMap<>());
+                        Map<Integer, Map<String, byte[]>> rows = rowGroups
+                                .computeIfAbsent(rowGroupIds[ordinal], ignored -> new HashMap<>());
+                        Map<String, byte[]> columns = rows
+                                .computeIfAbsent(rowOffsets[ordinal], ignored -> new LinkedHashMap<>());
+                        byte[] previousTag = columns.putIfAbsent(columnName, tag);
+                        if (previousTag != null && !Arrays.equals(previousTag, tag))
+                        {
+                            throw new IllegalArgumentException(
+                                    "multiple tag values resolve to the same physical row and column '" +
+                                            columnName + "': " + fileIds[ordinal] + ":" +
+                                            rowGroupIds[ordinal] + ":" + rowOffsets[ordinal]);
+                        }
+                    }
+                }
+            }
+            return new TagIndexSnapshot(grouped, keyCount, entryCount[0], resolvedRowCount,
+                    resolveRpcCount, resolveNanos, true);
+        }
+        catch (IOException e)
+        {
+            throw new IndexException("failed to build streamed tag index snapshot", e);
+        }
+        finally
+        {
+            keyOrdinals.clear();
+            if (entrySpill != null)
+            {
+                try
+                {
+                    Files.deleteIfExists(entrySpill);
+                }
+                catch (IOException ignored)
+                {
+                    System.err.println("failed to delete tag entry spill: " + entrySpill);
+                }
+            }
+            if (keySpill != null)
+            {
+                try
+                {
+                    Files.deleteIfExists(keySpill);
+                }
+                catch (IOException ignored)
+                {
+                    System.err.println("failed to delete tag key spill: " + keySpill);
+                }
+            }
+        }
     }
 
     private static List<IndexProto.ResolvePrimaryEntry> resolvePrimaryBatch(

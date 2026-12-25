@@ -102,6 +102,53 @@ class PixelsTagCompactorSnapshotTest
         assertEquals(0, compactor.getPrimaryKeysByRowId().size());
     }
 
+    @Test
+    void buildsSnapshotFromStreamingEntriesAndFiltersColumns() throws Exception
+    {
+        IndexService indexService = mock(IndexService.class);
+        doAnswer(invocation -> {
+            IndexService.TagIndexEntryConsumer consumer = invocation.getArgument(2);
+            consumer.accept(IndexProto.TagIndexEntry.newBuilder()
+                    .setColumnName("tag_a")
+                    .setTag(ByteString.copyFromUtf8("a"))
+                    .addPrimaryKeys(ByteString.copyFromUtf8("key"))
+                    .build());
+            consumer.accept(IndexProto.TagIndexEntry.newBuilder()
+                    .setColumnName("tag_b")
+                    .setTag(ByteString.copyFromUtf8("b"))
+                    .addPrimaryKeys(ByteString.copyFromUtf8("key"))
+                    .build());
+            consumer.accept(IndexProto.TagIndexEntry.newBuilder()
+                    .setColumnName("ignored")
+                    .setTag(ByteString.copyFromUtf8("ignored"))
+                    .addPrimaryKeys(ByteString.copyFromUtf8("key"))
+                    .build());
+            return null;
+        }).when(indexService).forEachTagIndexEntry(anyLong(), anyLong(), any());
+        doAnswer(invocation -> {
+            List<IndexProto.IndexKey> keys = invocation.getArgument(2);
+            return keys.stream()
+                    .map(key -> IndexProto.ResolvePrimaryEntry.newBuilder()
+                            .setIndexKey(key)
+                            .setRowId(9L)
+                            .setRowLocation(IndexProto.RowLocation.newBuilder()
+                                    .setFileId(100L)
+                                    .setRgId(0)
+                                    .setRgRowOffset(0)
+                                    .build())
+                            .build())
+                    .collect(Collectors.toList());
+        }).when(indexService).resolvePrimaryEntries(anyLong(), anyLong(), any());
+
+        PixelsTagCompactor.TagIndexSnapshot snapshot = PixelsTagCompactor.prepareTagIndexSnapshot(
+                indexService, 1L, 2L, List.of("tag_a", "tag_b"));
+
+        assertEquals(2, snapshot.getTagEntryCount());
+        assertEquals(1, snapshot.getTaggedRowCount());
+        assertEquals(1, snapshot.getUpdateLocationCount());
+        assertEquals(1, snapshot.getPrimaryResolveRpcCount());
+    }
+
     private static long rowId(IndexProto.IndexKey key)
     {
         String value = key.getKey().toStringUtf8();

@@ -279,13 +279,23 @@ public class RPCIndexService implements IndexService
     public List<IndexProto.TagIndexEntry> listTagIndexEntries(long tableId, long indexId)
             throws IndexException
     {
+        List<IndexProto.TagIndexEntry> entries = new ArrayList<>();
+        forEachTagIndexEntry(tableId, indexId, entries::add);
+        return entries;
+    }
+
+    @Override
+    public void forEachTagIndexEntry(long tableId, long indexId,
+            TagIndexEntryConsumer consumer) throws IndexException
+    {
+        java.util.Objects.requireNonNull(consumer, "consumer is null");
         IndexProto.ListTagIndexEntriesRequest request = IndexProto.ListTagIndexEntriesRequest.newBuilder()
                 .setTableId(tableId)
                 .setIndexId(indexId)
                 .build();
         try
         {
-            return collectStreamedTagIndexEntries(stub.streamTagIndexEntries(request));
+            collectStreamedTagIndexEntries(stub.streamTagIndexEntries(request), consumer);
         }
         catch (StatusRuntimeException e)
         {
@@ -298,7 +308,10 @@ public class RPCIndexService implements IndexService
             // the streaming method.
             IndexProto.ListTagIndexEntriesResponse response = stub.listTagIndexEntries(request);
             checkTagIndexResponse(response.getErrorCode(), "list tag index entries");
-            return response.getEntriesList();
+            for (IndexProto.TagIndexEntry entry : response.getEntriesList())
+            {
+                consumer.accept(entry);
+            }
         }
     }
 
@@ -306,6 +319,14 @@ public class RPCIndexService implements IndexService
             Iterator<IndexProto.TagIndexEntryChunk> chunks) throws IndexException
     {
         List<IndexProto.TagIndexEntry> entries = new ArrayList<>();
+        collectStreamedTagIndexEntries(chunks, entries::add);
+        return entries;
+    }
+
+    private static void collectStreamedTagIndexEntries(
+            Iterator<IndexProto.TagIndexEntryChunk> chunks,
+            TagIndexEntryConsumer consumer) throws IndexException
+    {
         IndexProto.TagIndexEntry.Builder current = null;
         ByteString currentTag = null;
         String currentColumnName = null;
@@ -329,7 +350,7 @@ public class RPCIndexService implements IndexService
             current.addAllPrimaryKeys(chunk.getPrimaryKeysList());
             if (chunk.getEndOfEntry())
             {
-                entries.add(current.build());
+                consumer.accept(current.build());
                 current = null;
                 currentTag = null;
                 currentColumnName = null;
@@ -339,7 +360,6 @@ public class RPCIndexService implements IndexService
         {
             throw new IndexException("tag index entry stream ended before end-of-entry");
         }
-        return entries;
     }
 
     @Override

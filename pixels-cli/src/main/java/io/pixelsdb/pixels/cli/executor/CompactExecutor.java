@@ -149,7 +149,7 @@ public class CompactExecutor implements CommandExecutor
         final long primaryIndexId;
         final IndexService indexService;
         final MainIndex mainIndex;
-        final List<IndexProto.TagIndexEntry> tagEntries;
+        final boolean hasTagEntries;
         final PixelsTagCompactor.TagIndexSnapshot tagIndexSnapshot;
         final List<String> primaryKeyColumnNames;
         final List<TypeDescription> primaryKeyTypes;
@@ -166,15 +166,9 @@ public class CompactExecutor implements CommandExecutor
             primaryIndexId = primaryIndexMetadata.getId();
             indexService = IndexServiceProvider.getService(IndexServiceProvider.ServiceMode.rpc);
             mainIndex = null;
-            List<IndexProto.TagIndexEntry> allTagEntries =
-                    indexService.listTagIndexEntries(table.getId(), primaryIndexId);
-            tagEntries = allTagEntries.stream()
-                    .filter(entry -> entry.getColumnName().isEmpty() ||
-                            tagColumnNames.stream().anyMatch(name ->
-                                    entry.getColumnName().equalsIgnoreCase(name)))
-                    .collect(java.util.stream.Collectors.toList());
             tagIndexSnapshot = PixelsTagCompactor.prepareTagIndexSnapshot(
-                    tagEntries, primaryTableId, primaryIndexId, indexService);
+                    indexService, primaryTableId, primaryIndexId, tagColumnNames);
+            hasTagEntries = tagIndexSnapshot.getTagEntryCount() > 0;
             List<Column> tableColumns = metadataService.getColumns(schemaName, tableName, false);
             primaryKeyColumnNames = new ArrayList<>();
             primaryKeyTypes = new ArrayList<>();
@@ -189,8 +183,8 @@ public class CompactExecutor implements CommandExecutor
                 primaryKeyTypes.add(TypeDescription.fromString(primaryKeyColumn.getType()));
             }
             System.out.println("tag-aware compaction enabled for columns '" + String.join(",", tagColumnNames) + "' with " +
-                    tagEntries.size() + " tag entries.");
-            System.out.println("[PIXELS_TAG_INDEX_METRIC] tag_entries=" + tagEntries.size() +
+                    tagIndexSnapshot.getTagEntryCount() + " tag entries.");
+            System.out.println("[PIXELS_TAG_INDEX_METRIC] tag_entries=" + tagIndexSnapshot.getTagEntryCount() +
                     " tagged_rows=" + tagIndexSnapshot.getTaggedRowCount() +
                     " resolve_rows=" + tagIndexSnapshot.getPrimaryResolveRowCount() +
                     " resolve_rpc_count=" + tagIndexSnapshot.getPrimaryResolveRpcCount() +
@@ -202,7 +196,7 @@ public class CompactExecutor implements CommandExecutor
             primaryIndexId = -1;
             indexService = null;
             mainIndex = null;
-            tagEntries = java.util.Collections.emptyList();
+            hasTagEntries = false;
             tagIndexSnapshot = null;
             primaryKeyColumnNames = java.util.Collections.emptyList();
             primaryKeyTypes = java.util.Collections.emptyList();
@@ -215,7 +209,7 @@ public class CompactExecutor implements CommandExecutor
         // when there are pending tag entries; otherwise a post-COMPACT UPDATE
         // is acknowledged but can never be materialized by this command.
         List<Status> statuses = new ArrayList<>(orderStorage.listStatus(layout.getOrderedPathUris()));
-        if (useTagCompactor && !tagEntries.isEmpty())
+        if (useTagCompactor && hasTagEntries)
         {
             statuses.addAll(compactStorage.listStatus(layout.getCompactPathUris()));
         }
@@ -227,7 +221,7 @@ public class CompactExecutor implements CommandExecutor
                 regularFilePaths.add(File.getFilePath(path, file));
             }
         }
-        if (useTagCompactor && !tagEntries.isEmpty())
+        if (useTagCompactor && hasTagEntries)
         {
             for (Path path : layout.getCompactPaths())
             {
