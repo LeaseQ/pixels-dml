@@ -353,12 +353,21 @@ public class RetinaServerImpl extends RetinaWorkerServiceGrpc.RetinaWorkerServic
             }
         }
 
-        logger.info("Recovery complete: checkpointId={}, checkpointAppliedTs={}, baselineFiles={}, retired={}, protected={}, nodeReplayFromTs={}, warns={}",
+        // A REGULAR file preserved above still needs its row-group visibility
+        // rebuilt when it was committed after the checkpoint.  Otherwise the
+        // fail-closed retirer fix prevents physical deletion but scans still
+        // fail after restart.  Rebuild only for files absent from the
+        // checkpoint; files with invalid/empty physical bytes are left
+        // preserved and diagnosed rather than being promoted silently.
+        int rebuiltVisibilityCount = rebuildUncheckpointedRegularVisibility(recoverableFileIds);
+
+        logger.info("Recovery complete: checkpointId={}, checkpointAppliedTs={}, baselineFiles={}, retired={}, protected={}, rebuiltVisibility={}, nodeReplayFromTs={}, warns={}",
                 loaded.bodyPath,
                 body.getCheckpointAppliedTs(),
                 recoverableFileIds.size(),
                 retiredCount,
                 protectedCount,
+                rebuiltVisibilityCount,
                 replay.nodeReplayFromTs,
                 warnCount);
 
@@ -384,6 +393,55 @@ public class RetinaServerImpl extends RetinaWorkerServiceGrpc.RetinaWorkerServic
         }
 
         return new RecoveryResult(false, replay);
+    }
+
+    private int rebuildUncheckpointedRegularVisibility(Set<Long> recoverableFileIds)
+            throws MetadataException
+    {
+        Map<Long, Path> pathsById = new LinkedHashMap<>();
+        for (Schema schema : metadataService.getSchemas())
+        {
+            for (Table table : metadataService.getTables(schema.getName()))
+            {
+                for (Layout layout : metadataService.getLayouts(schema.getName(), table.getName()))
+                {
+                    for (Path path : layout.getOrderedPaths())
+                    {
+                        pathsById.put(path.getId(), path);
+                    }
+                    for (Path path : layout.getCompactPaths())
+                    {
+                        pathsById.put(path.getId(), path);
+                    }
+                }
+            }
+        }
+
+        int rebuilt = 0;
+        for (Path path : pathsById.values())
+        {
+            for (File file : metadataService.getRegularFiles(path.getId()))
+            {
+                if (recoverableFileIds.contains(file.getId()))
+                {
+                    continue;
+                }
+                String filePath = File.getFilePath(path, file);
+                try
+                {
+                    retinaResourceManager.addVisibility(filePath);
+                    rebuilt++;
+                    logger.info("Recovery visibility rebuilt for uncheckpointed REGULAR fileId={}, pathId={}",
+                            file.getId(), path.getId());
+                }
+                catch (RetinaException e)
+                {
+                    logger.warn("Recovery visibility rebuild skipped for uncheckpointed REGULAR fileId={}, pathId={}, path={}; file remains preserved",
+                            file.getId(), path.getId(), filePath, e);
+                }
+            }
+        }
+        return rebuilt;
     }
 
     private void initializeRecoveredResources() throws Exception
