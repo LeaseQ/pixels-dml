@@ -1184,3 +1184,16 @@ distinct、id范围1..10M且`tag_1_type`全NULL；compact-only读回为0行。
 当前状态：10M两条INSERT门禁通过，10M十段exact UPDATE mutation通过；客户端内存门禁
 已改善，但10M `UPDATE -> COMPACT -> physical readback`仍未通过，100M/1B继续暂停。下一步
 只处理服务端有界raw tag-entry iterator，再复用同一张表执行首轮COMPACT和完整60列物理读回。
+
+2026-12-25 服务端有界流已提交并推送为 `371ad927`。`PixelsTagIndex` 按逻辑列使用临时
+RocksDB 外排 `(primaryKey, reverseTimestamp)`，再按 `(tag, primaryKey)` 以64K主键分片输出；
+因此保留多次exact UPDATE的最新timestamp语义，同时不在Java堆中保留整列主键Map。
+RocksDB单测和gRPC探针（100,000行、2个响应分片）通过；远端daemon包SHA256为
+`739639626a91ab93e2ea6060e89beb6dc874881522c05918ce7545eadcef605b`。
+
+同一10M表的首轮COMPACT已用该daemon和客户端chunk-spill2包启动，未重复UPDATE。启动配置为
+`Xmx32G`、`input-files-per-output=1`、`read-batch-size=4096`、
+`primary-resolve-parallelism=2`、`primary-relocate-parallelism=1`、
+`stream-publish=true`、`-c 1`、全部60个标签列。当前服务端已完成前几列并进入后续列，
+CLI约3.8GiB RSS、Retina约5.9GiB RSS、磁盘约65GiB可用；已收到客户端spill数据，
+尚未出现resolve/publication指标。物理读回门禁仍待本轮完成，100M/1B保持暂停。

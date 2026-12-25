@@ -319,3 +319,39 @@ The next in-scope engineering step is a server-side raw tag-entry iterator
 that decodes and emits bounded chunks without constructing the whole-column
 latest map, followed by the same first-COMPACT and physical readback gate.
 100M and 1B remain blocked until 10M passes that gate.
+
+## 11. Server-side bounded latest-value stream (2026-12-25)
+
+Commit `371ad927` implements the remaining server-side gate. For each logical
+tag column, `PixelsTagIndex` spills versioned records to a temporary RocksDB
+keyed by `(primaryKey, reverseTimestamp)`, selects the latest record for each
+primary key, then emits a second `(tag, primaryKey)` view in 65,536-key chunks.
+The implementation therefore preserves latest-timestamp semantics across the
+ten exact 1M UPDATE statements while bounding Java heap state to the current
+column and output chunk. The daemon SHA-256 deployed to the isolated Retina is
+`739639626a91ab93e2ea6060e89beb6dc874881522c05918CE7545EADCEF605B`.
+
+The RocksDB unit test passed, and the gRPC probe passed with 100,000 rows and
+two response chunks. The first formal retry on the existing
+`insert_then_update_10m_20261225` table uses the same client spill2 jar and
+does not repeat UPDATE:
+
+```text
+Xmx=32G
+input-files-per-output=1
+read-batch-size=4096
+primary-resolve-parallelism=2
+primary-relocate-parallelism=1
+stream-publish=true
+compact concurrency=-c 1
+dml.tag.columns=<all 60 tag columns>
+```
+
+The run has crossed the former first-chunk gate: the server has created and
+cleaned per-column temporary RocksDB workspaces, and the client has received
+spill data. At the current checkpoint it has processed the first several
+logical columns; CLI RSS is about 3.8 GiB, Retina RSS about 5.9 GiB, and disk
+free space about 65 GiB. No resolve/publication metric has appeared yet, so
+this remains an in-progress physical-materialization attempt rather than an
+accepted 10M result. 100M and 1B remain paused until compact-only readback
+confirms 10M rows and all 60 tag values.
