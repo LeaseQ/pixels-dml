@@ -1451,3 +1451,18 @@ RSS/heap硬门禁。远端根盘仍为915G总量、约23GiB可用（归档活动
 历史追加区，两个代表标签各1,000,000非NULL。故原始1B NULL物理范围仍可核验，
 但整张表不是干净的1B正式表，不能直接用于正式COMPACT验收；也未对该历史表做任何
 写入或元数据修复。
+
+2026-12-26 用户明确授权清理两个历史失败副本。再次核验真实路径、目录类型、LOCK文件和
+当前进程引用后，仅删除以下两个精确目录：
+`/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0622`、
+`/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0744`。
+删除后两者均不存在，根盘可用空间从约23GiB恢复到约134GiB；活动表、RocksDB、checkpoint、
+1B生成输入和实验日志未删除。
+
+随后建立新的正式空表`insert_null_1b_formal_20261226`，显式68列、单根路径、
+`pk='id'`、`pk_scheme='rocksdb'`。源CSV逐片流式转换空标签字段为字面量`\\N`，不复制
+完整226GiB输入。第一个7,812,500行shard已成功LOAD，单片日志报告
+`Text files ... loaded ... 234.073s`、`LOAD is successful`，生成约180MiB物理数据；
+其余127片由串行runner继续执行，每片只有成功发布后才进入下一片。1B NULL整表验收、
+后续UPDATE和COMPACT尚未完成，runner日志位于远端
+`runtime/base-null-1b-formal-20261226-shards/`。

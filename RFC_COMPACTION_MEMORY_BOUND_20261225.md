@@ -695,3 +695,28 @@ extra tagged append. It is therefore not accepted as a clean formal 1B table and
 was not modified or compacted. A `DISTINCT id` confirmation was separately
 rejected by Trino's 48GiB per-node query limit; this is a query-memory limit and
 not evidence of host OOM.
+
+## 23. Authorized capacity cleanup and formal 1B NULL load restart (2026-12-26)
+
+The user explicitly authorized removal of the two previously audited historical
+failure directories. After rechecking their resolved paths, directory type,
+absence of `LOCK` files, and absence of current process references, only these
+two exact paths were removed:
+
+```text
+/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0622
+/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68-failed-20261021-0744
+```
+
+Both paths were confirmed absent afterward. Root free space increased from about
+23 GiB to about 134 GiB. Active tables, RocksDB, checkpoints, the generated 1B
+input, and experiment evidence were not removed.
+
+A new formal empty table, `insert_null_1b_formal_20261226`, was then created with
+the complete 68-column schema, one table-root path, `pk='id'`, and
+`pk_scheme='rocksdb'`. The source CSV is converted shard-by-shard so empty tag
+fields become literal `\\N`; the full 226 GiB source is not duplicated. The
+first 7,812,500-row shard completed with `LOAD is successful` in 234.073 seconds
+and produced approximately 180 MiB of physical data. A serial runner is now
+processing the remaining 127 shards, requiring a successful publish marker before
+advancing. The full 1B NULL validation, UPDATE, and COMPACT gates remain open.
