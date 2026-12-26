@@ -1481,3 +1481,14 @@ runner之前单独成功LOAD，随后`part-00001`至`part-00127`全部成功；�
 最终根盘可用空间约60GiB；未发生OOM、持续GC失败或磁盘硬门禁停止。故正式
 `INSERT_NULL_1B`基线接受，结果详见`RFC_INSERT_NULL_1B_BASELINE_20261226.md`。
 `INSERT_TAGGED_1B`、UPDATE和COMPACT仍未启动。
+
+随后按已对齐口径，在上述NULL表上执行`INSERT_THEN_UPDATE_1B`的首批UPDATE：
+仅更新`id=1..1,000,000`的`tag_1_type='BASELINE_1'`，不把前置INSERT时间计入
+UPDATE指标。Trino查询`20261226_215007_00004_wadbn`返回UPDATE 1,000,000行，
+elapsed=11,005ms；服务端`PIXELS_UPDATE_METRIC`记录
+`rpc_count=1`、`request_bytes=10,000,043`、`total_ms=3,191.089`，折算
+connector吞吐`313,373 rows/s`（313.37K rows/s），Trino墙钟吞吐90.87K rows/s。
+
+当前UPDATE值仍停留在增量/标签索引层，未执行COMPACT；因此未压缩物理读回仍见
+原始NULL是预期边界，不作为UPDATE失败。完整`INSERT_THEN_UPDATE_1B`仍需后续
+COMPACT和物理读回门禁，详见`RFC_UPDATE_1B_FIRST_BATCH_20261226.md`。
