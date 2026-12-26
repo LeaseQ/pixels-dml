@@ -1492,3 +1492,13 @@ connector吞吐`313,373 rows/s`（313.37K rows/s），Trino墙钟吞吐90.87K ro
 当前UPDATE值仍停留在增量/标签索引层，未执行COMPACT；因此未压缩物理读回仍见
 原始NULL是预期边界，不作为UPDATE失败。完整`INSERT_THEN_UPDATE_1B`仍需后续
 COMPACT和物理读回门禁，详见`RFC_UPDATE_1B_FIRST_BATCH_20261226.md`。
+
+只读容量审计确认cds20只有一个915GiB物理数据盘，当前可用约60GiB；已完成的
+10M tagged表约2.8GiB，按实际比例估算1B tagged物理输出约280GiB，另需保留
+现有30GiB磁盘硬门禁和逐片临时空间，安全启动约需310GiB可用空间。未发现第二个
+挂载数据卷。旧`/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68`约111GiB，
+无LOCK且无当前进程引用；历史污染表`baseline_1b_base_null`约74GiB。两者均
+未删除，因为此前授权仅覆盖两个明确的`leaseq68-failed-20261021-*`目录；即使
+同时释放这两个候选，余量约245GiB，仍不足以安全启动正式1B tagged。NULL正式表
+也不能改作tagged空表，否则会破坏`INSERT_THEN_UPDATE_1B`的已验收来源。详见
+`RFC_CAPACITY_GATE_INSERT_TAGGED_1B_20261226.md`。
