@@ -1466,3 +1466,18 @@ RSS/heap硬门禁。远端根盘仍为915G总量、约23GiB可用（归档活动
 其余127片由串行runner继续执行，每片只有成功发布后才进入下一片。1B NULL整表验收、
 后续UPDATE和COMPACT尚未完成，runner日志位于远端
 `runtime/base-null-1b-formal-20261226-shards/`。
+
+2026-12-26 `INSERT_NULL_1B`正式基线已完成并通过直接表校验。`part-00000`在串行
+runner之前单独成功LOAD，随后`part-00001`至`part-00127`全部成功；合计128片、
+失败0。首片开始时间为`2026-12-26T03:06:37Z`，runner完成时间为
+`2026-12-26T21:38:18Z`，端到端墙钟45,101秒，吞吐为`22,172.5 rows/s`
+（22.17K rows/s）。128次LOAD合计29,163.525秒，平均227.840秒/片，按片均值
+折算34,289.4 rows/s（34.29K rows/s）；端到端数包含逐片NULL转换和串行片间切换。
+
+验证Trino查询`20261226_214213_00002_wadbn`返回
+`count(*)=1,000,000,000`。全60个标签列非空计数查询
+`20261226_214343_00003_wadbn`返回同样的1,000,000,000行，且
+`tag_1_type`至`tag_30_type`、`tag_1_para`至`tag_30_para`的非空计数全部为0。
+最终根盘可用空间约60GiB；未发生OOM、持续GC失败或磁盘硬门禁停止。故正式
+`INSERT_NULL_1B`基线接受，结果详见`RFC_INSERT_NULL_1B_BASELINE_20261226.md`。
+`INSERT_TAGGED_1B`、UPDATE和COMPACT仍未启动。
