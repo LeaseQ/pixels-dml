@@ -1503,6 +1503,14 @@ COMPACT和物理读回门禁，详见`RFC_UPDATE_1B_FIRST_BATCH_20261226.md`。
 也不能改作tagged空表，否则会破坏`INSERT_THEN_UPDATE_1B`的已验收来源。详见
 `RFC_CAPACITY_GATE_INSERT_TAGGED_1B_20261226.md`。
 
+2026-12-26 用户授权清理此前审计出的两个历史候选。最终复核确认无LOCK、无当前
+进程引用后，仅删除了精确目录`/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68`
+（约111GiB）和`/home/pixels/validation-million-update/runtime/e2e-clean-20261125/data/
+baseline_1b_base_null`（约74GiB）。删除后两路径均核验不存在，根盘可用空间从约60GiB
+升至约244GiB；正式`insert_null_1b_formal_20261226`、输入数据、RocksDB、checkpoint
+和实验日志均未删除。当前距离`INSERT_TAGGED_1B`约310GiB安全需求仍差约66GiB，实验继续
+保持容量阻塞。
+
 2026-12-26 新增规模吞吐分析 RFC：`RFC_SCALE_THROUGHPUT_ANALYSIS_20261226.md`。
 该分析纠正“规模越大吞吐必然递减”的表述：1M→10M下降、10M→100M回升、
 100M→1B下降；1B正式NULL结果采用128片串行CSV转换+LOAD，端到端22.17K

@@ -38,25 +38,34 @@ The following paths were inspected read-only:
 /home/pixels/validation-million-update/runtime/e2e-clean-20261125/data/baseline_1b_base_null  ~74 GiB
 ```
 
-The first path has no `LOCK` file and no current process command-line
-reference. It is an old `leaseq68` data root, not the active validation root.
-The second is the known historical contaminated `baseline_1b_base_null` table,
-which is not the accepted formal NULL table. Neither path was deleted: removal
-would be a destructive operation outside the explicit authorization previously
-given for the two `leaseq68-failed-20261021-*` directories.
+The first path had no `LOCK` file and no current process command-line
+reference. It was an old `leaseq68` data root, not the active validation root.
+The second was the known historical contaminated `baseline_1b_base_null` table,
+which was not the accepted formal NULL table. After a final recheck of both
+paths, neither had a `LOCK` file or current process reference.
 
-Even reclaiming both audited candidates would provide only about 245 GiB free,
-still below the estimated tagged-output plus 30 GiB safety requirement. The
-formal NULL table cannot be repurposed as the tagged empty table because that
-would destroy the accepted provenance needed by `INSERT_THEN_UPDATE_1B`.
+On 2026-12-26, the user authorized cleanup of these two historical paths. Only
+the following exact directories were removed:
+
+```text
+/home/pixels/opt/leaseq-dml-env/pixels-data/leaseq68        ~111 GiB
+/home/pixels/validation-million-update/runtime/e2e-clean-20261125/data/baseline_1b_base_null  ~74 GiB
+```
+
+Both paths were verified absent afterward. Disk availability increased to
+approximately 244 GiB. The formal NULL table, input data, RocksDB, checkpoint,
+and experiment logs were not removed. The formal NULL table cannot be
+repurposed as the tagged empty table because that would destroy the accepted
+provenance needed by `INSERT_THEN_UPDATE_1B`.
 
 ## Required unblock
 
 One of the following is required before starting `INSERT_TAGGED_1B`:
 
-1. Add or mount enough storage for approximately 310 GiB of free headroom; or
-2. Explicitly authorize a broader, recoverable cleanup plan and provide enough
-   capacity after verification.
+1. Add or mount roughly 66 GiB or more additional storage to reach the current
+   310 GiB safety target; or
+2. Authorize a further, explicitly scoped cleanup plan and verify that it
+   reaches the same target without removing active provenance.
 
 No optimization, warmup, repeat, concurrency, rate-limit, or alternate-scale
 experiment is introduced by this gate.
