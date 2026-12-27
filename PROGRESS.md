@@ -1531,3 +1531,11 @@ finish长尾和宽表标签写入的组合解释，尚不足以证明规模导�
 `RFC_CAPACITY_CLEANUP_MANIFEST_20261226.md`；正式1B输入、正式表、当前运行时、
 metadata/checkpoint、日志和根目录代码/配置文件列为保留项，日期明确的历史A/B、
 RocksDB和失败备份目录列为待删除项。删除前先提交清单，再执行精确路径清理。
+
+2026-12-26 已先提交清理清单`3281dcab`，随后按清单删除`incoming`下12个历史A/B、
+RocksDB快照和失败备份目录，逐路径核验均已不存在。未删除`data-1b`、正式NULL表、
+当前pixels-home、recovery checkpoint、日志以及incoming根目录代码/配置文件。清理后
+`incoming`约3GiB，根盘从约244GiB可用升至约372GiB（915GiB总盘，58%使用），超过
+`INSERT_TAGGED_1B`约310GiB安全目标约62GiB；实验本身尚未启动。删除的原始备份无外部
+备份时不可从主机恢复，但路径、大小、分类和实验结论已保存在
+`RFC_CAPACITY_CLEANUP_MANIFEST_20261226.md`及相关RFC中。

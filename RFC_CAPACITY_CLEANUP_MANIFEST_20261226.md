@@ -72,9 +72,37 @@ The following are not in the cleanup set:
 - small recovery and metadata snapshots not included in the historical cleanup
   set.
 
-## Post-clean recording
+## Post-clean result
 
-After deletion, this RFC will be amended with the exact verification output,
-new `df -h` values, and the measured space reclaimed. No experiment will start
-as part of the cleanup itself.
+On 2026-12-26 the 12 directories in the cleanup set were removed with exact
+absolute paths. Each path was verified absent afterward. The retained-item
+checks also passed:
+
+- `data-1b` remains present at approximately 226 GiB;
+- `insert_null_1b_formal_20261226` remains present at approximately 59 GiB;
+- the active `pixels-home` remains present at approximately 83 GiB;
+- recovery checkpoints remain present at approximately 348 MiB.
+
+The disk changed as follows:
+
+```text
+before cleanup: 915G total, 626G used, 244G available
+after cleanup:  915G total, 497G used, 372G available
+```
+
+The final live `df -h` measurement is:
+
+```text
+/dev/nvme0n1p2  915G  497G  372G  58% /
+```
+
+The pre-clean estimate was conservative: the observed reclaim was about 128
+GiB from the 12 directories, and the resulting available space is 372 GiB.
+This exceeds the current approximately 310 GiB tagged-1B safety target by
+about 62 GiB. No experiment was started as part of cleanup.
+
+The removed raw backup directories are not recoverable from the host unless an
+external backup exists. Their paths, sizes, classifications, and the formal
+experiment conclusions remain recorded in this RFC, the other RFCs, and
+`PROGRESS.md`.
 
