@@ -1502,3 +1502,12 @@ COMPACT和物理读回门禁，详见`RFC_UPDATE_1B_FIRST_BATCH_20261226.md`。
 同时释放这两个候选，余量约245GiB，仍不足以安全启动正式1B tagged。NULL正式表
 也不能改作tagged空表，否则会破坏`INSERT_THEN_UPDATE_1B`的已验收来源。详见
 `RFC_CAPACITY_GATE_INSERT_TAGGED_1B_20261226.md`。
+
+2026-12-26 新增规模吞吐分析 RFC：`RFC_SCALE_THROUGHPUT_ANALYSIS_20261226.md`。
+该分析纠正“规模越大吞吐必然递减”的表述：1M→10M下降、10M→100M回升、
+100M→1B下降；1B正式NULL结果采用128片串行CSV转换+LOAD，端到端22.17K
+rows/s、LOAD阶段34.29K rows/s，不能直接与前面Trino并行INSERT的execution
+吞吐混比。当前证据更支持测量边界、分片串行编排、主索引/RocksDB flush、writer
+finish长尾和宽表标签写入的组合解释，尚不足以证明规模导致的算法性退化。RFC同时
+列出仍未完成的`INSERT_TAGGED_1B`、完整1B UPDATE物化、100M全量UPDATE覆盖，以及
+暂缓的重复/预热/并发/限速实验。
