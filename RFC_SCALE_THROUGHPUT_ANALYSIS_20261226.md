@@ -158,3 +158,20 @@ The capacity gate is documented separately in
 UPDATE evidence is in `RFC_INSERT_NULL_1B_BASELINE_20261226.md` and
 `RFC_UPDATE_1B_FIRST_BATCH_20261226.md`.
 
+## 6. Execution decision
+
+The selected path is the baseline-priority option:
+
+- accept the current 100M first-batch UPDATE gate and do not extend it to a
+  full 100M-row UPDATE before proceeding;
+- prioritize resolving the 1B storage-capacity gate;
+- after capacity is available, run `INSERT_TAGGED_1B`;
+- then complete the aligned 1B UPDATE scope, COMPACT, physical readback, and
+  recovery checks;
+- keep repeat, warm-up, concurrency-gradient, rate-limit, and new-optimization
+  experiments deferred until the 1B baseline is complete.
+
+This decision does not classify the current 100M result as a full 100M-row
+tagging result. It only establishes that the first-batch UPDATE plus full-table
+COMPACT/readback gate is sufficient for the current progression decision.
+
