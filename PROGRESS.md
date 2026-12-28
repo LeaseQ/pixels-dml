@@ -5,6 +5,23 @@
 依据fetch后的提交、源码及实验RFC核对，未独立复跑或连接部署环境。下文保留的
 “现场”“本轮”等历史补记属于原执行端记录，不能理解为本次核对重新验收。
 
+**2026-12-28 100M正式UPDATE/COMPACT现场补记（进行中）：** 新建独立目标表
+`insert_then_update_100m_formal_20261228`，从`insert_null_100m_recovered_20261225`
+完成100,000,000行NULL基表INSERT；count、ID范围1..100M、ID总和、30组标签NULL校验
+均通过。随后按连续不重叠的100个1M批次完成全部100M UPDATE，每批同时写入30组
+`type/para`（60列），每批返回1,000,000行，服务端exact-route/RPC均为1，未发生
+OOM/租约/磁盘失败；UPDATE后物理标签仍为NULL，符合COMPACT前增量可见性语义。
+
+首次COMPACT误用了旧的`pixels-cli-...-full-memory20261225.jar`，字节码仍调用
+`listTagIndexEntries`，CLI堆升至31.87GiB且没有发布文件，已保留日志并停止；该次
+不计入基线结果。隔离Retina按`getRetinaStatus -> markReady(recoveryEpoch)`恢复READY
+后，改用远端已有的`full-streamspill2-20261225.jar`（调用有界
+`forEachTagIndexEntry/prepareTagIndexSnapshot`）重新启动同一目标的COMPACT，未重跑
+INSERT或UPDATE。当前仍在标签索引逐列外排，已推进到`column-9-selected`，客户端
+entry spill约3.6GiB，CLI堆约24GiB、Retina CPU约131%，根盘约355GiB可用，compact
+物理文件仍为0。物理重写、发布、60列读回、checkpoint/restart门禁和RFC最终验收待
+COMPACT完成后补记；当前不启动其它规模、重复、预热、并发梯度、限速或新优化实验。
+
 **2026-12-28现场补记：** `INSERT_TAGGED_1B` 的128片带标签数据已全部落表并通过
 全量校验。`part-00000`先以两次3,906,250行LOAD手工验证成功（110.165s、112.714s），
 随后chunked runner从`part-00001`到`part-00127`完成127片、254次LOAD，日志记录

@@ -1,0 +1,113 @@
+# RFC: 100M full UPDATE baseline (in progress)
+
+Date: 2026-12-28  
+Host: `cds20` (`10.77.110.36`)  
+Branch: `codex/million-update-validation`  
+Status: COMPACT in progress; not yet accepted
+
+## Scope
+
+This is the formal 100M `INSERT_THEN_UPDATE_n` arm. The primary metric is the
+UPDATE stage after a completed NULL INSERT; the preceding INSERT is retained as
+provenance and correctness control. No warmup, repeat, concurrency gradient,
+rate-limit, or new optimization experiment is included.
+
+## Tables and INSERT gate
+
+- Source: `pixels.baseline_1b.insert_null_100m_recovered_20261225`
+- Target: `pixels.baseline_1b.insert_then_update_100m_formal_20261228`
+- Target root: `/home/pixels/validation-million-update/rebuild-data/insert_then_update_100m_formal_20261228`
+- Schema: official 68 columns, `pk='id'`, `pk_scheme='rocksdb'`, independent `file` root.
+
+The target INSERT copied exactly 100,000,000 rows. The post-INSERT gate passed:
+
+```text
+rows=100000000
+min_id=1
+max_id=100000000
+id_sum=5000000050000000
+tag1_nonnull=0
+tag30_nonnull=0
+```
+
+## UPDATE stage
+
+The UPDATE used 100 exact, disjoint batches of 1,000,000 rows covering ID
+`1..100000000`. Every batch assigned all 30 `tag_*_type` columns to
+`BASELINE_1` and all 30 `tag_*_para` columns to `DECIMAL '3.1400'`.
+
+Evidence:
+
+- all 100 batches returned `UPDATE: 1000000 rows` with return code 0;
+- server metrics recorded 100 exact routes, 100 rows metrics, 100 RPCs, and
+  100 requests of 10,001,559 bytes;
+- the mutation gate passed with 100,000,000 rows, ID range 1..100M, and exact
+  ID sum; physical tag columns remained NULL before COMPACT as expected;
+- runner log: `/home/pixels/validation-million-update/runtime/update-100m-formal-20261228.log`;
+- Trino server log:
+  `/home/pixels/validation-million-update/runtime/e2e-clean-20261125/trino-data/server.log`.
+
+The exact UPDATE timing summary will be filled from the preserved server and
+runner logs after the COMPACT gate is complete.
+
+## COMPACT attempts
+
+### Rejected client artifact attempt
+
+The first attempt used:
+
+```text
+pixels-cli-0.2.0-SNAPSHOT-full-memory20261225.jar
+```
+
+Bytecode inspection showed that this artifact calls `listTagIndexEntries`,
+which aggregates the complete streamed protobuf snapshot in the CLI heap. The
+CLI reached 31.87 GiB used heap / about 31.3 GiB RSS under `-Xmx32G` after
+approximately 54 minutes. No compact file was published and no source ordered
+file was changed. The process was stopped before a JVM OOM; this attempt is
+retained as an artifact/memory diagnosis and is not a baseline result.
+
+### Current formal attempt
+
+The isolated Retina was restarted with the original `PIXELS_HOME` and
+`PIXELS_CONFIG`, recovered its checkpoint, and was explicitly transitioned
+from `RECOVERING` to `READY` through the existing `markReady(recoveryEpoch)`
+handshake. The current attempt uses the already-built:
+
+```text
+pixels-cli-0.2.0-SNAPSHOT-full-streamspill2-20261225.jar
+```
+
+Configuration:
+
+```text
+CLI: -Xmx32G -XX:+UseG1GC -XX:InitiatingHeapOccupancyPercent=35
+-Dpixels.compact.read-batch-size=4096
+-Dpixels.compact.primary-resolve-parallelism=2
+-Dpixels.compact.primary-relocate-parallelism=1
+-Dpixels.compact.input-files-per-output=1
+-Dpixels.compact.stream-publish=true
+COMPACT concurrency: -c 1
+tag columns: all 60 type/para columns
+```
+
+The current client uses `forEachTagIndexEntry` and the spill-backed snapshot
+path. At the latest checkpoint it had reached `column-9-selected`; the CLI
+heap was about 24 GiB, Retina RSS about 16 GiB, and the client entry spill was
+about 3.6 GiB. Root free space was about 355 GiB and host `MemAvailable` was
+about 414 GiB. No compact physical file had been published yet.
+
+## Acceptance still pending
+
+This RFC is not accepted until the current COMPACT completes and all of the
+following are recorded:
+
+1. tag-index, resolve, relocation, physical-rewrite, and publication metrics;
+2. compact file count and disk/resource peak;
+3. physical readback of all 100M rows with all 60 tag columns equal to the
+   assigned values;
+4. checkpoint/restart readback on the same target;
+5. final UPDATE timing summary and commit/push of the completed evidence.
+
+The current remote process is intentionally left running; no other experiment
+arm is started from this target while it is in progress.
