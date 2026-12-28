@@ -29,6 +29,14 @@ Trino失败；COMPACT前物理tag读回仍为NULL，符合增量可见性语义�
 1B COMPACT。详见 `RFC_UPDATE_1B_PREFLIGHT_20261228.md`；当前证据是UPDATE容量预检，
 不是完整1B UPDATE性能验收。
 
+**2026-12-28 COMPACT恢复补记：** 两批UPDATE之后的COMPACT容量预检使用了
+`stream-publish=true`，7个输出在进程停止前已经逐个发布并完成元数据原子交换。随后一次
+误判将这7个已发布文件按临时文件清理，短暂造成表读失败；7个源ordered文件没有被删除。
+已将源文件按已发布compact文件名恢复、补登记Retina可见性，并重启隔离Trino以清掉旧footer
+缓存。恢复后验证再次返回1,000,000,000行，`tag_1_type`和`tag_30_para`非空数均为0；
+该恢复文件是NULL源文件的字节副本，不是成功的标签物化结果，不能计入COMPACT或UPDATE性能。
+详见 `RFC_COMPACT_RECOVERY_INCIDENT_20261228.md`。此后没有启动新实验。
+
 **当前结论：** 正式68列基线规范已新增 `RFC_BASELINE_EXPERIMENT_SETUP.md`，固定
 68列/SQL NULL/带主键索引控制组、1M→10M→100M→1B阶梯、INSERT/UPDATE/COMPACT/
 恢复边界及重复规则。`INSERT_TAGGED_1B` 的数据完整性与标签正确性已经验收，但由于
