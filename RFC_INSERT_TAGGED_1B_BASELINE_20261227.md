@@ -62,11 +62,46 @@ The first source file was validated manually before the full runner:
 | `part-00000` / chunk 0 | 3,906,250 | 110.165 s | committed | exact rows, `id` 1–3,906,250 |
 | `part-00000` / chunk 1 | 3,906,250 | 112.714 s | committed | exact total 7,812,500, unique `id` 1–7,812,500 |
 
-The chunked runner is processing `part-00001` through `part-00127` with
-per-chunk success markers and a 30 GiB filesystem hard stop. It is resumable
-without reloading completed chunks. No final 1B throughput or acceptance claim
-is made until all 1,000,000,000 rows, tag correctness, uniqueness, and restart
-readback checks complete.
+The chunked runner processed `part-00001` through `part-00127` with
+per-chunk success markers and a 30 GiB filesystem hard stop. `part-00000` was
+the separately validated preloaded source file, so the runner log intentionally
+starts at `START_PART=1`; this is not a hidden omission. The runner completed
+127 parts / 992,187,500 rows, 254 chunk LOADs, and `RUNNER_COMPLETE` at
+`2026-12-27T23:46:42Z`. No LOAD error, OOM, lease error, or disk hard-gate stop
+was recorded.
+
+## Final readback and acceptance
+
+The target table is
+`insert_tagged_1b_formal_20261227_retry`. Trino readback returned:
+
+| check | result |
+|---|---:|
+| `count(*)` | `1,000,000,000` |
+| `min(id)` / `max(id)` | `1` / `1,000,000,000` |
+| `sum(id)` | `500000000500000000` |
+| `sum(id * id)` | `333333333833333333500000000` |
+| type columns | all 30: `NULL=0`, `min=max=BASELINE_1` |
+| para columns | all 30: `NULL=0`, `min=max=3.1400` |
+
+The ID sums and squares match the exact theoretical values for the contiguous
+integer set `1..1,000,000,000`; together with the 128 disjoint source ranges,
+128 successful part records, and the exact row count, this is the low-memory
+uniqueness/provenance check. A direct `count(DISTINCT id)` was also attempted,
+but Trino rejected that query at its 48 GiB per-node aggregation limit; this is
+a validation-query resource limit, not a table-data failure.
+
+The measured sum of all 256 chunk LOAD wall times was 27,551.676 s. Including
+the separately recorded `part-00000` LOADs (110.165 s + 112.714 s) gives
+27,774.555 s of LOAD time, or 36.00K rows/s. The chunked runner wall time for
+`part-00001` through `part-00127` was 59,990 s (16:39:50), or 16.67K rows/s
+for that 992,187,500-row suffix. A single exact end-to-end wall-clock number
+for all 1B rows is not claimed because the manually preloaded `part-00000`
+start timestamp was not captured in the runner's common clock interval.
+
+This result is accepted as the tagged-INSERT data/correctness baseline, with
+the timing caveat above. It does not start UPDATE, COMPACT, warmup, duplicate,
+concurrency-gradient, or rate-limit experiments.
 
 ## Artifacts
 
