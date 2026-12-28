@@ -15,15 +15,27 @@ para列全部非空且为`3.1400`。直接`count(DISTINCT id)`因Trino单节点4
 失败，未误报为数据失败；RFC记录了分片来源+精确行数/范围/总和/平方和的低内存唯一性
 证据。全部LOAD墙钟和为27,774.555s，折算36.00K rows/s；由于首片手工预加载未纳入
 runner共同起始时刻，不宣称完整1B单一端到端墙钟。详见`RFC_INSERT_TAGGED_1B_BASELINE_20261227.md`。
-本次只接受INSERT数据/正确性基线，不启动UPDATE、COMPACT、预热、重复、并发梯度、限速
-或新优化实验。
+本次接受INSERT数据/正确性基线，并仅启动了下方记录的UPDATE容量预检；不启动完整UPDATE
+物化、预热、重复、并发梯度、限速或新优化实验，直到容量门槛重新对齐。
+
+**2026-12-28 UPDATE现场补记：** 在完整 `insert_null_1b_formal_20261226` 上完成了两个
+预检批次：ID 1..1M 做单标签 UPDATE，query `20261228_000930_00006_wadbn`，返回
+1,000,000行、客户端4.54s；ID 1,000,001..2M 做完整30组/60列 UPDATE，query
+`20261228_001553_00016_wadbn`，返回1,000,000行、客户端10.91s。两批均无OOM、租约或
+Trino失败；COMPACT前物理tag读回仍为NULL，符合增量可见性语义，不能当作失败。
+已验收的tagged 1B原始表已按授权删除（RFC与Git记录保留），磁盘从约97GiB可用恢复到
+约371GiB；第二批后约370GiB，RocksDB工作区约78→79GiB。按实测量级，1B×30组UPDATE
+可能达到TiB级增量索引/WAL，尚未计COMPACT输出和退休空间；因此没有启动剩余998批次或
+1B COMPACT。详见 `RFC_UPDATE_1B_PREFLIGHT_20261228.md`；当前证据是UPDATE容量预检，
+不是完整1B UPDATE性能验收。
 
 **当前结论：** 正式68列基线规范已新增 `RFC_BASELINE_EXPERIMENT_SETUP.md`，固定
 68列/SQL NULL/带主键索引控制组、1M→10M→100M→1B阶梯、INSERT/UPDATE/COMPACT/
 恢复边界及重复规则。`INSERT_TAGGED_1B` 的数据完整性与标签正确性已经验收，但由于
 首片是单独预加载，完整1B单一端到端墙钟未作为严格性能基线宣称；其LOAD累计时间与
-分片runner墙钟已在上方现场补记和RFC中分开记录。下一步只按已对齐的范围讨论未完成
-部分，不自动启动UPDATE、COMPACT、预热、重复、并发梯度、限速或新优化实验。
+分片runner墙钟已在上方现场补记和RFC中分开记录。UPDATE目前只有容量预检，不是完整
+1B UPDATE验收；下一步只按已对齐的范围讨论容量解决方案，不自动启动完整UPDATE、COMPACT、
+预热、重复、并发梯度、限速或新优化实验。
 
 **2026-12-27现场补记：** 正式 `INSERT_TAGGED_1B` 首次以每个
 7,812,500行源文件为一个CLI LOAD事务时，第1片在356.735秒提交阶段触发
