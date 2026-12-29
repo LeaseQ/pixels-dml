@@ -176,6 +176,11 @@ had advanced to `column-43`. The CLI was still active and `compact/` still
 contained zero files. This remains an in-progress checkpoint, not a
 publication, readback, or acceptance result.
 
+At 2026-12-29 15:37 UTC, `column-43` had completed and the recovery process
+had advanced to `column-44`. The CLI was still active and `compact/` still
+contained zero files. This remains an in-progress checkpoint, not a
+publication, readback, or acceptance result.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
