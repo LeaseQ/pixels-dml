@@ -296,6 +296,16 @@ still active at about 71.7% CPU with RSS about 36.2 GiB; `compact/` still
 contained zero files and root free space was about 292 GiB. This remains an
 in-progress checkpoint, not publication, physical readback, or acceptance.
 
+At 2026-12-29 18:23 UTC, a read-only recheck found the CLI still active after
+about 12 hours 20 minutes, at about 71.3% CPU and RSS about 36.2 GiB. It was
+still in `column-56-selected`, sampled at 705,447,837 bytes (about 672 MiB).
+The thread stack remained in `prepareTagIndexSnapshot` through `HashMap.get`
+while consuming the streamed tag index, and `jstat` still reported `FGC=0` with
+increasing process CPU time. This rules out a dead process or Full-GC storm;
+short-term selected-size fluctuation is internal organization. `compact/` still
+contained zero files and root free space was about 292 GiB. This remains an
+in-progress diagnostic, not publication or acceptance.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.

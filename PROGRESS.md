@@ -98,6 +98,13 @@ tag-index快照构建/查找阶段；`column-48-selected`约705MiB，前一分�
 CPU约71.7%、RSS约36.2GiB，`compact/`仍为0个文件，根盘可用约292GiB。该阶段仍不
 等于publish、物理读回或验收成功。
 
+**2026-12-29 18:23 UTC正式COMPACT只读复核：** CLI（PID 3589722）仍活跃，已运行约
+12小时20分，CPU约71.3%、RSS约36.2GiB；仍在`column-56-selected`，最近采样约
+705,447,837字节（约672MiB）。线程栈仍位于`prepareTagIndexSnapshot`的
+`HashMap.get`/streamed tag-index路径，`jstat`显示`FGC=0`且CPU时间继续增加，排除
+挂死和Full GC风暴；selected目录的短时大小波动属于内部整理。`compact/`仍为0个文件，
+根盘可用约292GiB，本复核仍不等于publish或验收。
+
 **2026-12-28现场补记：** `INSERT_TAGGED_1B` 的128片带标签数据已全部落表并通过
 全量校验。`part-00000`先以两次3,906,250行LOAD手工验证成功（110.165s、112.714s），
 随后chunked runner从`part-00001`到`part-00127`完成127片、254次LOAD，日志记录
