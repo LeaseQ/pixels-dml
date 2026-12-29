@@ -1838,3 +1838,10 @@ Retina进程（PID 3505978）约142% CPU、RSS约25GiB，确认服务端正在�
 停顿约107.4秒，老年代约99.97%，RSS约98.3GiB；进程尚未自然退出，但`compact/`仍为0个
 文件。该状态不再视为有效计算进展，等待JVM自然终止以保留失败证据；不主动杀进程，且
 本记录不包含本地三个未提交源码文件。
+
+2026-12-29 19:43 UTC自然失败已确认：CLI（PID 3589722）已退出，日志明确为
+`java.lang.OutOfMemoryError: Java heap space`，栈在`HashMap.resize` →
+`PixelsTagCompactor.prepareTagIndexSnapshot:645`。退出前`FGC=26`、累计Full GC停顿约
+253.5秒，`compact/`始终为0个文件；根盘回升至约315GiB（64%）。本次96G恢复运行仍是
+失败证据，不计入吞吐或成功基线；此前已完成的100M INSERT和100批UPDATE仍保留，但
+UPDATE后的COMPACT/读回/重启验收未完成。本记录不包含本地三个未提交源码文件。

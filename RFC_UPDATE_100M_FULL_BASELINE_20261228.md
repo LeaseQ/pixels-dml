@@ -416,6 +416,15 @@ occupancy about 99.97%, and RSS about 98.3 GiB. The JVM had not yet exited, but
 effective compact progress; the process is being left to reach its natural
 terminal state so the failure evidence is preserved.
 
+At 2026-12-29 19:43 UTC, the recovery CLI exited naturally. The log records
+`java.lang.OutOfMemoryError: Java heap space` at `HashMap.resize` in
+`PixelsTagCompactor.prepareTagIndexSnapshot:645`; immediately before exit,
+`FGC=26` with cumulative Full GC pause about 253.5 seconds. The `compact/`
+directory remained empty, so this 96G recovery run produced no compact output
+and is not a successful UPDATE baseline. The preceding 100M INSERT and 100
+UPDATE batches remain valid as completed upstream steps, but post-UPDATE
+COMPACT, physical readback, and restart readback remain uncompleted.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
