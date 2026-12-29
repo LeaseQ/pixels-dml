@@ -130,6 +130,19 @@ data was not replaced. Host memory was not exhausted (`MemAvailable` was still
 about 366 GiB); the limiting resource was the CLI JVM heap. The failure is
 retained as evidence for the next recovery run.
 
+### Recovery attempt: same baseline with `-Xmx96G`
+
+After preserving the OOM log, a recovery run was started at 2026-12-29
+06:03 UTC with the same target, command, 60 physical tag columns, resolve and
+relocate parallelism, stream publication setting, and input-files-per-output
+setting. The only engineering change is the CLI heap ceiling: `-Xmx96G`.
+The run uses the isolated `e2e-clean-20261125/pixels-home` and log
+`/home/pixels/validation-million-update/runtime/compact-100m-formal-20261229-streamspill2-xmx96g.log`.
+At 06:06 UTC it was active in `column-0` with a new entry spill still at 0
+bytes and a new temporary root of about 941 MiB. The previous 24 GiB failed
+spill was retained and is not reused. No compact output had been published at
+this checkpoint.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.

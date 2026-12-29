@@ -1649,3 +1649,10 @@ Full GC是否持续、堆是否继续增长以及是否出现真实OOM。
 `MemAvailable`。目标`compact/`目录保持为空，未发布任何物理文件，故这次是失败的工程
 运行/容量证据，不是基线结果；已保留日志和全部进程/资源证据。下一步需在远端Git安排
 确认后，以更高CLI堆上限或其他常规内存修复重新执行同一基线，不能把本次失败计入吞吐。
+
+2026-12-29 06:03 UTC恢复运行已启动：在保留64G OOM日志和旧spill的前提下，使用同一
+目标、同一Compact口径和隔离`e2e-clean-20261125/pixels-home`，仅将CLI heap上限提高为
+`-Xmx96G`；新日志为`runtime/compact-100m-formal-20261229-streamspill2-xmx96g.log`。
+06:06 UTC确认新PID存活并进入`column-0`，新的临时目录约941MiB，新的entry spill仍为
+0字节；旧失败spill未复用，目标`compact/`仍无发布文件。本次是OOM后的常规工程恢复运行，
+不把它与上一轮失败或最终基线结果混计。
