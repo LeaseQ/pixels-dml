@@ -306,6 +306,13 @@ short-term selected-size fluctuation is internal organization. `compact/` still
 contained zero files and root free space was about 292 GiB. This remains an
 in-progress diagnostic, not publication or acceptance.
 
+At 2026-12-29 18:26 UTC, `column-56` had completed and been cleaned up, and the
+recovery process had advanced to `column-57`. The CLI remained active at about
+71.6% CPU with RSS about 36.2 GiB; the current `column-57` temporary directory
+was 123,447,152 bytes (about 118 MiB). `compact/` still contained zero files
+and root free space was about 293 GiB. This confirms continued physical-column
+progress but is not yet publication, physical readback, or acceptance.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
