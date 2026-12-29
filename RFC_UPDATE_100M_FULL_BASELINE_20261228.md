@@ -356,6 +356,15 @@ CPU with RSS about 36.2 GiB, and root free space was about 291 GiB. The
 internal COMPACT phase checkpoint only, not publication, readback, or
 acceptance.
 
+At 2026-12-29 21:15 UTC, three samples taken 30 seconds apart temporarily
+remained at `entries=2,400,190,464 bytes` and
+`keys=1,199,566,372 bytes`. CLI CPU was about 85%, both processes were active,
+`FGC=0`, about 311 GiB remained free, and no compact output existed. Thread
+inspection showed the CLI waiting on the gRPC response queue while the Retina
+thread was in `RocksIterator.next` -> `LatestTagColumnSpill.emitLatest` ->
+`finish`, still scanning the current batch rather than exiting. This is not
+COMPACT completion, readback, or acceptance.
+
 At 2026-12-29 20:56 UTC, thread inspection localized the active bottleneck:
 the CLI main thread was RUNNABLE in
 `HashMap$TreeNode.find` -> `PixelsTagCompactor.prepareTagIndexSnapshot:522`,

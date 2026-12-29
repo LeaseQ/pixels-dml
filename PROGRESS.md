@@ -1989,6 +1989,12 @@ bytes增至2,128,609,280再增至2,157,969,408 bytes（约2.16GB），`keys`仍�
 `compact/`仍无输出。标签流仍在推进；本检查点不代表COMPACT完成、读回或验收，也不包含
 本地三个未提交源码文件。
 
+2026-12-29 21:15 UTC三次、间隔30秒监视中`entries`暂保持2,400,190,464 bytes、
+`keys`保持1,199,566,372 bytes；CLI CPU约85%，两进程均活跃，`FGC=0`，根盘剩余约311GiB，
+`compact/`仍无输出。线程栈显示CLI在gRPC响应队列等待，Retina处于
+`RocksIterator.next`→`LatestTagColumnSpill.emitLatest`→`finish`，仍在扫描当前批次，
+不是进程退出。本检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
 2026-12-29 21:13 UTC三次、间隔30秒监视确认`entries`持续增长：
 2,315,255,808→2,345,664,512→2,378,170,368 bytes（约2.38GB），`keys`保持
 1,199,566,372 bytes。CLI CPU约86.2%，CLI/Retina均活跃，`FGC=0`，根盘剩余约311GiB，
