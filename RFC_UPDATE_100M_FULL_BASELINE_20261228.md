@@ -92,13 +92,18 @@ tag columns: all 60 physical type/para columns
 ```
 
 The current client uses `forEachTagIndexEntry` and the spill-backed snapshot
-path. At 2026-12-29 05:23 UTC it had entered physical tag `column-59` (the
-59th of 60 physical tag columns); `column-58` had completed its selected
+path. At 2026-12-29 05:31 UTC the temporary directory for `column-59` (the
+last physical tag column) had been cleaned up, while the CLI was still in
+the streamed `prepareTagIndexSnapshot` phase; `column-58` had completed its selected
 stage. The CLI RSS was about 35.8 GiB and its Java heap sample was about
 28.0 GiB used with no Full GC; Retina RSS was about 24.2 GiB. The client entry
-spill was about 23.60 GiB. Root free space was about 314 GiB and host
+spill was about 23.90 GiB. Root free space was about 315 GiB and host
 `MemAvailable` was about 395 GiB. No compact physical file had been published
 yet. The process remained active with no OOM, exception, or ERROR signal.
+
+The disappearance of the temporary `column-*` directory is only an internal
+snapshot checkpoint. It does not satisfy publication or readback acceptance;
+the CLI still has to finish the snapshot/resolve path and the physical rewrite.
 
 This snapshot is an in-progress checkpoint only. The compact stage is not
 reported as UPDATE batches: the 100 one-million-row UPDATE requests have

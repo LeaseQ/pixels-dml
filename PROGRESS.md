@@ -1608,3 +1608,9 @@ snapshot路径，串行处理全部60个物理标签列。远端进程在01:49 U
 ERROR或Compact物理输出文件。该记录是中间检查点，不是最终基线结果；完成后仍需记录
 Compact各阶段指标、输出文件数/大小、100M行及全部60个标签列的物理读回、重启读回、
 UPDATE耗时，并提交和推送最终RFC。
+
+2026-12-29 05:31 UTC补充：`column-59`的临时目录已清理，CLI主线程仍位于
+`prepareTagIndexSnapshot`的流式标签快照汇总路径，入口spill约23.90GiB；未生成Compact
+物理文件，故这只是内部阶段检查点，不代表实验完成。CLI/Retina仍存活，宿主机
+`MemAvailable`约395GiB、根盘剩余约315GiB，无OOM、异常或ERROR。待快照/resolve和物理
+重写结束后，仍必须做100M行及全部60列的物理读回、重启读回，并记录完整指标。
