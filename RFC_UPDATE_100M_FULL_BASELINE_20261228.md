@@ -205,6 +205,15 @@ RSS about 36.2 GiB; the current temporary `column-48` directory was about
 contained zero files. This remains an in-progress checkpoint, not a
 publication, readback, or acceptance result.
 
+At 2026-12-29 16:41 UTC, the CLI was still active in `column-48` at about
+70.8% CPU and RSS about 36.2 GiB. A read-only `jcmd Thread.print` showed the
+hot main thread in `PixelsTagCompactor.prepareTagIndexSnapshot`, specifically
+`HashMap$TreeNode.find` while consuming streamed tag-index entries. The
+`column-48-selected` temporary file was about 705 MiB and had not visibly
+advanced during the preceding minute; `compact/` still contained zero files.
+This explains the CPU-active, low-file-growth phase but is not a publication,
+readback, or acceptance result.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.

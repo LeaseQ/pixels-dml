@@ -33,6 +33,13 @@ INSERT或UPDATE。2026-12-29 14:19 UTC现场核查显示已完成物理`column-0
 根盘约296GiB可用，`compact/`仍为0个文件。该阶段仍不等于publish、物理读回或验收成功；
 待COMPACT结束后继续记录指标、60列读回、checkpoint/restart门禁和最终RFC。
 
+**2026-12-29 16:41 UTC正式COMPACT诊断检查点：** CLI仍在`column-48`运行，
+CPU约70.8%、RSS约36.2GiB。只读线程栈显示主线程位于
+`PixelsTagCompactor.prepareTagIndexSnapshot`的`HashMap$TreeNode.find`，即流式
+tag-index快照构建/查找阶段；`column-48-selected`约705MiB，前一分钟未明显增长，
+`compact/`仍为0个文件。该诊断解释了CPU活跃但文件增长缓慢，仍不等于publish、物理读回
+或验收成功。
+
 **2026-12-28现场补记：** `INSERT_TAGGED_1B` 的128片带标签数据已全部落表并通过
 全量校验。`part-00000`先以两次3,906,250行LOAD手工验证成功（110.165s、112.714s），
 随后chunked runner从`part-00001`到`part-00127`完成127片、254次LOAD，日志记录
