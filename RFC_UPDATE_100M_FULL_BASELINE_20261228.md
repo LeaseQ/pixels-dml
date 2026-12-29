@@ -365,6 +365,15 @@ dump showed the main thread still in
 space about 292 GiB. Cleanup is therefore only an internal phase transition,
 not publication, readback, or acceptance.
 
+At 2026-12-29 19:11 UTC, a read-only thread dump showed that the main thread
+had advanced from the tag-index HashMap snapshot to
+`PixelsTagCompactor.resolvePrimaryBatch` →
+`RPCIndexService.resolvePrimaryEntries`, waiting for the gRPC response through
+the ThreadlessExecutor. RSS had dropped from about 36.2 GiB to about 16.9 GiB;
+`FGC=0`. The CLI remained active and no compact or temporary output had yet
+been published. This is an internal resolve-phase checkpoint, not completion
+or acceptance.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
