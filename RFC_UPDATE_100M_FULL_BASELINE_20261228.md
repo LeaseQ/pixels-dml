@@ -454,6 +454,15 @@ The `compact/` directory still contained zero files and the root filesystem
 had about 314 GiB free. This is an in-progress checkpoint only; it is not a
 successful COMPACT, readback, or acceptance result.
 
+At 2026-12-29 20:03 UTC, the CLI RSS was about 12.3 GiB. The currently
+committed Old region was about 10.0 GiB with about 9.2 GiB used (`O=90.34%`),
+but `FGC=0` and cumulative GC pause was only about 3.6 seconds. The main
+thread remained in `prepareTagIndexSnapshot`, so the JVM was still expanding
+the heap rather than exhibiting the Full-GC thrash seen in the 96G run. No
+compact file had been published and about 314 GiB remained free on the root
+filesystem. This is a resource checkpoint only; COMPACT, readback, and
+acceptance remain pending.
+
 At 2026-12-29 19:59 UTC, the CLI had advanced from waiting for the stream to
 local `prepareTagIndexSnapshot` HashMap assembly (`HashMap.putTreeVal` at
 `PixelsTagCompactor:526`). Its RSS was about 4.5 GiB and `jstat` showed

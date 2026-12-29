@@ -1860,3 +1860,9 @@ RSS约25.3GiB、CPU约140%。Retina的`grpc-default-executor-15`持续处于
 25.3GiB RSS、140% CPU，并处于`LatestTagColumnSpill.emitSelected`。`compact/`仍为0个
 文件，根盘剩余约313GiB。本检查点证明客户端已开始接收并组装标签索引，但不代表
 COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:03 UTC内存检查：CLI RSS约12.3GiB，当前Old区容量约10.0GiB、已用
+约9.2GiB（`O=90.34%`），但`FGC=0`、累计GC停顿约3.6秒，主线程仍在
+`prepareTagIndexSnapshot`。这表示JVM正在继续扩展堆，尚未出现96G运行时的Full GC
+抖动；`compact/`仍为0个文件，根盘剩余约314GiB。本检查点不代表COMPACT完成、读回
+或验收，也不包含本地三个未提交源码文件。
