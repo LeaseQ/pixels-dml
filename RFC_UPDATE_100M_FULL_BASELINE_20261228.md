@@ -151,6 +151,11 @@ not yet a publication or acceptance result. The CLI remained active at about
 current temporary root contained only `column-38`, consistent with the prior
 columns having completed their temporary stages.
 
+At 2026-12-29 14:32 UTC, `column-38` had completed and the recovery process
+had advanced to `column-39`. The CLI remained active with CPU time increasing;
+`compact/` still contained zero files. This remains an in-progress checkpoint,
+not a publication, readback, or acceptance result.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
