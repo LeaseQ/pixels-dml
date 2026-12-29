@@ -1854,3 +1854,9 @@ RSS约25.3GiB、CPU约140%。Retina的`grpc-default-executor-15`持续处于
 证明服务端正在扫描和整理标签索引，而非空转或失联。`compact/`仍为0个文件，
 根盘剩余约314GiB（64%）。本检查点不代表COMPACT完成、读回或验收；实验继续运行，
 不启动其他实验臂，也不包含本地三个未提交源码文件。
+2026-12-29 19:59 UTC阶段转换：160G重试的CLI已从等待标签索引流进入
+`prepareTagIndexSnapshot`本地HashMap快照构建（主线程位于`HashMap.putTreeVal`，
+`PixelsTagCompactor:526`）。CLI RSS约4.5GiB，`jstat`显示`FGC=0`；Retina仍约
+25.3GiB RSS、140% CPU，并处于`LatestTagColumnSpill.emitSelected`。`compact/`仍为0个
+文件，根盘剩余约313GiB。本检查点证明客户端已开始接收并组装标签索引，但不代表
+COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。

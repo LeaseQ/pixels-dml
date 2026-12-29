@@ -453,3 +453,11 @@ scanning and spill processing rather than an idle client or a lost connection.
 The `compact/` directory still contained zero files and the root filesystem
 had about 314 GiB free. This is an in-progress checkpoint only; it is not a
 successful COMPACT, readback, or acceptance result.
+
+At 2026-12-29 19:59 UTC, the CLI had advanced from waiting for the stream to
+local `prepareTagIndexSnapshot` HashMap assembly (`HashMap.putTreeVal` at
+`PixelsTagCompactor:526`). Its RSS was about 4.5 GiB and `jstat` showed
+`FGC=0`. Retina remained in `LatestTagColumnSpill.emitSelected` at about
+25.3 GiB RSS and 140% CPU. No compact file had been published and the root
+filesystem had about 313 GiB free. This is a phase-transition checkpoint only;
+COMPACT, readback, and acceptance remain pending.
