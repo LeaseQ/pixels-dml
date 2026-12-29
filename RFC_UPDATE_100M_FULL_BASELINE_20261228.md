@@ -99,7 +99,10 @@ stage. The CLI RSS was about 35.8 GiB and its Java heap sample was about
 28.0 GiB used with no Full GC; Retina RSS was about 24.2 GiB. The client entry
 spill was about 23.90 GiB. Root free space was about 315 GiB and host
 `MemAvailable` was about 395 GiB. No compact physical file had been published
-yet. The process remained active with no OOM, exception, or ERROR signal.
+yet. At 05:33 UTC the main thread had advanced into the bounded
+`resolvePrimaryEntries` gRPC phase (`RPCIndexService.resolvePrimaryEntries`),
+after the large tag-snapshot map was released; CLI RSS fell to about 16.3 GiB.
+The process remained active with no OOM, exception, or ERROR signal.
 
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;

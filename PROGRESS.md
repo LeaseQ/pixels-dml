@@ -1614,3 +1614,9 @@ UPDATE耗时，并提交和推送最终RFC。
 物理文件，故这只是内部阶段检查点，不代表实验完成。CLI/Retina仍存活，宿主机
 `MemAvailable`约395GiB、根盘剩余约315GiB，无OOM、异常或ERROR。待快照/resolve和物理
 重写结束后，仍必须做100M行及全部60列的物理读回、重启读回，并记录完整指标。
+
+2026-12-29 05:33 UTC阶段切换：主线程已从标签索引收集进入
+`RPCIndexService.resolvePrimaryEntries`的gRPC批量解析阶段，说明前一阶段的大型标签
+快照映射已释放；CLI RSS由约35.8GiB降至约16.3GiB。入口spill约24.00GiB，CLI/Retina
+仍存活，根盘剩余约315GiB。Compact物理输出仍未生成，且没有OOM、异常或ERROR；该阶段
+仍需完成primary resolve、物理重写、发布和全部读回校验。
