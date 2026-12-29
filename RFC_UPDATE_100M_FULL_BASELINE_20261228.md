@@ -409,6 +409,13 @@ after which old-generation occupancy fell to about 94.1%. The process remained
 alive without OOM and no compact output had been published. This records real
 memory pressure in the 96G recovery run; it is not a completed result.
 
+At 2026-12-29 19:40 UTC, the CLI had entered sustained Full GC thrashing:
+`FGC=13`, cumulative Full GC pause about 107.4 seconds, old-generation
+occupancy about 99.97%, and RSS about 98.3 GiB. The JVM had not yet exited, but
+`compact/` still contained zero files. This state is no longer treated as
+effective compact progress; the process is being left to reach its natural
+terminal state so the failure evidence is preserved.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
