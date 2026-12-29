@@ -515,3 +515,12 @@ continuing without the Full-GC thrashing seen in the 96G run. `compact/` still
 contained zero files and about 313 GiB remained free on the root filesystem
 (65% used). This is an in-progress checkpoint only; COMPACT, readback, and
 acceptance remain pending.
+
+At 2026-12-29 20:34 UTC, `jstat -gccapacity` showed about 26.1 GiB currently
+committed to the Old generation with `O` around 99%; this is occupancy of the
+currently committed region, not exhaustion of the 160 GiB heap limit. `FGC=0`
+remained in effect. `free -h` showed about 503 GiB total physical memory and
+about 396 GiB available, so the condition is local JVM-generation pressure,
+not physical-memory exhaustion. The active spills were about 1.09 GiB
+(`entries`) and 1.20 GiB (`keys`), with about 312 GiB free on the root
+filesystem. COMPACT, readback, and acceptance remain pending.
