@@ -629,3 +629,11 @@ showed renewed batch progress. The first two samples remained at
 `FGC=0`, about 311 GiB remained free, and no compact output existed. The
 spill growth confirms that the prior intra-batch processing continued. This
 is an in-progress checkpoint, not COMPACT completion, readback, or acceptance.
+
+At 2026-12-29 21:09 UTC, three samples taken 30 seconds apart confirmed
+continued growth: `entries` increased from `2,102,394,880 bytes` to
+`2,128,609,280` and then `2,157,969,408 bytes` (about 2.16 GB), while
+`keys` remained `1,199,566,372 bytes`. CLI CPU was about 85%, both processes
+were active, `FGC=0`, about 310 GiB remained free, and no compact output
+existed. The growth shows that the tag stream was still being processed. This
+is not COMPACT completion, readback, or acceptance.
