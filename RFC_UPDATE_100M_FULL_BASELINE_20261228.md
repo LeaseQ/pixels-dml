@@ -545,3 +545,12 @@ idling. The `entries` and `keys` spills remained about 1.20 GiB, `FGC=0`, and
 both CLI and Retina were active; about 311 GiB remained free and no compact
 output had appeared. This is an active batch-assembly checkpoint, not COMPACT
 completion, readback, or acceptance.
+
+At 2026-12-29 20:40 UTC, the `entries` spill had grown to about 1.22 GiB
+while `keys` remained about 1.20 GiB. The Retina thread had advanced from
+`RocksIterator.next` to `RocksIterator.key` ->
+`LatestTagColumnSpill.emitSelected` -> `emitLatest`, indicating that it was
+selecting and assembling the latest tag entries to send. CLI and Retina were
+active, `FGC=0`, about 311 GiB remained free, and no compact output had been
+published. This is a phase-progress checkpoint, not COMPACT completion,
+readback, or acceptance.
