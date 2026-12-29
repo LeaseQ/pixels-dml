@@ -106,8 +106,11 @@ At 05:43 UTC a Retina gRPC worker handling the request was consuming about
 94% CPU, so the CLI's synchronous wait was backed by active server work rather
 than an idle connection. By 05:50 UTC the CLI had left the gRPC wait and was
 running `HashMap.computeIfAbsent` in `prepareTagIndexSnapshot` while building
-the resolved row mapping; CLI RSS was about 47.2 GiB. The process remained
-active with no OOM, exception, or ERROR signal.
+the resolved row mapping; by 05:52 UTC CLI RSS was about 61.1 GiB and the
+Java heap was about 55.5 GiB used with 64 GiB committed. This is close to the
+configured heap ceiling and is being monitored for Full GC/OOM, but no such
+failure has occurred. The process remained active with no exception or ERROR
+signal.
 
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;

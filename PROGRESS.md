@@ -1625,6 +1625,12 @@ UPDATE耗时，并提交和推送最终RFC。
 CLI RSS约47.2GiB，说明解析响应已返回、客户端正在构建已解析行位置映射。Compact物理
 输出仍未生成，且没有OOM、异常或ERROR；根盘剩余约315GiB。
 
+2026-12-29 05:52 UTC资源检查：上述行映射构建继续进行，CLI RSS约61.1GiB，Java
+heap约55.5GiB used、64GiB committed。该值接近本次CLI的`-Xmx64G`上限，已列为重点
+监控项；当前尚未出现Full GC、OOM、异常或ERROR，宿主机仍有大量可用内存，Compact
+物理输出尚未生成。用户可通过远端Git提交下一步安排，后续每次操作前先fetch并检查
+远端分支。
+
 2026-12-29 05:33 UTC阶段切换：主线程已从标签索引收集进入
 `RPCIndexService.resolvePrimaryEntries`的gRPC批量解析阶段，说明前一阶段的大型标签
 快照映射已释放；CLI RSS由约35.8GiB降至约16.3GiB。入口spill约24.00GiB，CLI/Retina
