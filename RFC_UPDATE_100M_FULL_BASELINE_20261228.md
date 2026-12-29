@@ -381,6 +381,14 @@ processing the resolve request rather than leaving the CLI idle or deadlocked.
 No compact or temporary output had yet been published; this remains an
 internal resolve-phase checkpoint only.
 
+At 2026-12-29 19:27 UTC, the CLI RSS rose from about 16.9 GiB to about 31.6
+GiB. A read-only thread dump showed that the main thread had left the gRPC
+wait and advanced to the `HashMap.computeIfAbsent` path in
+`PixelsTagCompactor.prepareTagIndexSnapshot` (line 644), indicating that the
+resolve result had returned and the next index structure was being assembled.
+`FGC=0`; no compact or temporary output had yet been published. This is an
+internal phase-progress checkpoint, not completion or acceptance.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the

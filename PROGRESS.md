@@ -1812,3 +1812,9 @@ RSS已从约36.2GiB降至约16.9GiB，`FGC=0`，CLI仍活跃，`compact/`和临�
 Retina进程（PID 3505978）约142% CPU、RSS约25GiB，确认服务端正在实际处理解析请求，
 不是客户端空等或死锁。CLI RSS约16.9GiB，`compact/`和临时目录仍无发布文件；本阶段
 仍不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 19:27 UTC阶段推进：CLI RSS由约16.9GiB回升至约31.6GiB；只读线程栈显示
+主线程已离开gRPC等待，进入`PixelsTagCompactor.prepareTagIndexSnapshot`的
+`HashMap.computeIfAbsent`组装路径（line 644），说明resolve结果已返回并开始构建下一阶段
+索引结构。`FGC=0`，Retina仍约141% CPU，`compact/`和临时目录仍无发布文件。本记录只
+表示内部阶段推进，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
