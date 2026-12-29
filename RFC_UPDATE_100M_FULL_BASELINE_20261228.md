@@ -281,6 +281,13 @@ not grow during this short sample; `compact/` still contained zero files and
 root free space was about 292 GiB. This diagnostic is not a publication or
 acceptance result.
 
+At 2026-12-29 18:14 UTC, `column-55` had completed and been cleaned up, and the
+recovery process had advanced to `column-56`. The CLI remained active at about
+71.4% CPU with RSS about 36.2 GiB. The current `column-56` temporary directory
+was 365,848,095 bytes (about 349 MiB); `compact/` still contained zero files
+and root free space was about 293 GiB. This confirms continued physical-column
+rewrite progress but is not yet publication, physical readback, or acceptance.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
