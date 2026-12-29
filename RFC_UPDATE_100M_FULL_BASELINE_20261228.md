@@ -263,6 +263,15 @@ RSS about 36.2 GiB; the current temporary `column-55` directory was about
 contained zero files. This remains an in-progress checkpoint, not a
 publication, readback, or acceptance result.
 
+At 2026-12-29 18:10 UTC, the recovery CLI (PID 3589722) remained active after
+about 12 hours 06 minutes, at about 71.2% CPU and RSS about 36.2 GiB. It was
+still in `column-55` rather than `column-56`. The `column-55` temporary
+directory was 1,036,155,836 bytes and `column-55-selected` had grown from
+519,022,813 to 698,828,989 bytes between checks, confirming forward progress
+within the selected phase. The `compact/` directory still contained zero
+files and root free space was about 292 GiB. This remains an in-progress
+checkpoint, not a publication, readback, or acceptance result.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
