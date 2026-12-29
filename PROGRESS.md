@@ -1925,3 +1925,10 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 `LatestTagColumnSpill.emitSelected`→`emitLatest`，开始筛选并组装当前要发送的最新
 标签条目。CLI/Retina均活跃，`FGC=0`，根盘剩余约311GiB，`compact/`仍无输出。本
 检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:41 UTC客户端组装阶段：`entries` spill已增至1,258,291,200 bytes（约
+1.26GB），`keys`仍为1,199,566,372 bytes（约1.20GB）。CLI主线程已从gRPC等待转为
+`HashMap.TreeNode.find`→`PixelsTagCompactor.prepareTagIndexSnapshot:522`，开始实际
+组装收到的标签索引；Retina仍在`emitSelected`发送数据。CLI/Retina均活跃、`FGC=0`，
+根盘剩余约311GiB，`compact/`仍无输出。本检查点不代表COMPACT完成、读回或验收，也不
+包含本地三个未提交源码文件。

@@ -554,3 +554,12 @@ selecting and assembling the latest tag entries to send. CLI and Retina were
 active, `FGC=0`, about 311 GiB remained free, and no compact output had been
 published. This is a phase-progress checkpoint, not COMPACT completion,
 readback, or acceptance.
+
+At 2026-12-29 20:41 UTC, the `entries` spill had reached 1,258,291,200 bytes
+(about 1.26 GB) while `keys` remained 1,199,566,372 bytes (about 1.20 GB).
+The CLI main thread had moved from gRPC waiting into
+`HashMap.TreeNode.find` -> `PixelsTagCompactor.prepareTagIndexSnapshot:522`,
+actively assembling the received tag-index entries; Retina remained in
+`emitSelected` sending data. Both processes were active with `FGC=0`, about
+311 GiB remained free, and no compact output existed. This is an in-progress
+client-assembly checkpoint, not COMPACT completion, readback, or acceptance.
