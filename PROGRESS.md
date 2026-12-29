@@ -1676,3 +1676,10 @@ Full GC是否持续、堆是否继续增长以及是否出现真实OOM。
 CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未发布物理输出；
 因此尚未开始100M行/60列物理读回和checkpoint/restart读回。该阶段切换将单独提交并
 推送，三个本地未提交源码文件不纳入提交。
+
+2026-12-29 11:55 UTC阶段切换：100M正式COMPACT的`-Xmx96G`恢复进程已完成
+`column-26`并进入`column-27`，继续按60个物理标签列串行处理。entry spill约
+10,554,965,997字节；旧列临时目录清理后根盘可用空间约304GiB（66%），CLI CPU
+约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未发布物理输出；
+100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
+未提交源码文件。
