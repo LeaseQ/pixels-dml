@@ -367,6 +367,16 @@ GB, `FGC=0`, and about 312 GiB remained free. No compact output existed. This
 is an active bottleneck checkpoint, not COMPACT completion, readback, or
 acceptance.
 
+At 2026-12-29 21:00 UTC, thread inspection showed a batch-boundary phase:
+the CLI main thread was waiting in the gRPC
+`ArrayBlockingQueue.take` response queue, while the Retina server thread was
+in `WriteBatch.put` -> `LatestTagColumnSpill.emitLatest` -> `finish`, completing
+the current tag-index write batch. The `entries` spill was
+`1,999,634,432 bytes` (about 2.00 GB), `keys` was
+`1,199,566,372 bytes`, both processes remained active with `FGC=0`, and about
+311 GiB remained free. No compact output existed. This is a batch-transition
+checkpoint, not COMPACT completion, readback, or acceptance.
+
 At 2026-12-29 20:16 UTC, the active `entries` spill reached exactly
 536,870,912 bytes (512 MiB), while the `keys` spill was 1,199,566,372 bytes.
 The CLI RSS was about 34.2 GiB, CPU about 104%, and `FGC=0`. Retina remained in

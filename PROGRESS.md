@@ -1957,3 +1957,10 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 `IndexServiceImpl.streamTagIndexEntries:1210`的批量落盘/发送。两端均为RUNNABLE，
 `entries` spill约1.76GB、`keys`约1.20GB，`FGC=0`，根盘剩余约312GiB，尚无compact输出。
 这解释了当前耗时，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 21:00 UTC线程栈显示批次边界推进：CLI主线程在gRPC
+`ArrayBlockingQueue.take`等待下一批响应；Retina服务端线程处于
+`WriteBatch.put`→`LatestTagColumnSpill.emitLatest`→`finish`，正在完成当前批次的标签
+索引写入。`entries` spill暂为1,999,634,432 bytes（约2.00GB），`keys`为
+1,199,566,372 bytes，CLI/Retina仍活跃，`FGC=0`，根盘剩余约311GiB，尚无compact输出。
+这属于批次切换过程，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
