@@ -1881,3 +1881,9 @@ CPU约140%。根盘剩余约313GiB（65%已用），`compact/`仍为0个文件�
 `prepareTagIndexSnapshot`/`HashMap.putTreeVal`，`FGC=0`；Retina约25.3GiB RSS、
 140% CPU。根盘剩余约313GiB（65%已用），`compact/`仍为空。本检查点证明spill仍在
 持续写入，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:15 UTC资源检查：当前spill `entries`已增至484,442,112 bytes，
+`keys`为1,199,566,372 bytes。CLI RSS约31.9GiB、CPU约104%、`FGC=0`；Retina线程
+已进入`LatestTagColumnSpill.add`/RocksDB WriteBatch批量写入路径，RSS约25.3GiB、
+CPU约140%。根盘剩余约314GiB（64%已用），`compact/`仍为空。本检查点不代表COMPACT
+完成、读回或验收，也不包含本地三个未提交源码文件。

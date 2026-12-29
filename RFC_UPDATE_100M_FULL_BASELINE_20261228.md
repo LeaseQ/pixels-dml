@@ -489,3 +489,11 @@ about 24.2 GiB and CPU about 93%, with `FGC=0`; the main thread remained in
 25.3 GiB RSS and 140% CPU. About 313 GiB remained free on the root filesystem
 and `compact/` was still empty. This confirms continued spill writing, not
 COMPACT completion or acceptance.
+
+At 2026-12-29 20:15 UTC, the active `entries` spill had reached
+484,442,112 bytes while the `keys` spill was 1,199,566,372 bytes. The CLI RSS
+was about 31.9 GiB, CPU about 104%, and `FGC=0`. Retina had moved into the
+`LatestTagColumnSpill.add` / RocksDB `WriteBatch` path, with about 25.3 GiB RSS
+and 140% CPU. About 314 GiB remained free on the root filesystem and
+`compact/` was still empty. This remains an in-progress resource checkpoint,
+not COMPACT completion, readback, or acceptance.
