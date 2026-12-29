@@ -347,6 +347,15 @@ root free space was about 292 GiB. The `compact/` directory still contained
 zero published files. This is a phase-transition checkpoint only; it is not
 publication, physical readback, or acceptance.
 
+At 2026-12-29 18:55 UTC, the recovery CLI completed the base temporary
+directory for `column-59` and entered `column-59-selected`. The base
+`column-59` directory was 1,036,151,742 bytes and the selected directory was
+17,143,580 bytes at the checkpoint. The CLI remained active at about 71.9%
+CPU with RSS about 36.2 GiB, and root free space was about 291 GiB. The
+`compact/` directory still contained zero published files. This is an
+internal COMPACT phase checkpoint only, not publication, readback, or
+acceptance.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the

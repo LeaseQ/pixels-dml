@@ -1789,3 +1789,9 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 327,930,607字节；CLI仍活跃，CPU约71.8%、RSS约36.2GiB，根盘剩余约292GiB（67%）。
 `compact/`仍为0个文件，故仍未发布物理输出，尚不能开始100M全量读回或checkpoint/restart
 读回。本检查点只记录阶段推进，不把COMPACT报告为UPDATE批次，也不包含本地三个未提交源码文件。
+
+2026-12-29 18:55 UTC阶段推进：`column-59`基础临时目录已完成，恢复进程进入
+`column-59-selected`阶段；等待约45秒后确认。此时基础`column-59`约
+1,036,151,742字节，`column-59-selected`约17,143,580字节；CLI仍活跃，CPU约71.9%、
+RSS约36.2GiB，根盘剩余约291GiB（67%）。`compact/`仍为0个文件，尚未发布或开始
+物理读回。本记录仍只代表COMPACT内部阶段，不计作UPDATE批次，且不包含本地三个未提交源码文件。
