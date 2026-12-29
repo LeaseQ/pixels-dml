@@ -1964,3 +1964,9 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 索引写入。`entries` spill暂为1,999,634,432 bytes（约2.00GB），`keys`为
 1,199,566,372 bytes，CLI/Retina仍活跃，`FGC=0`，根盘剩余约311GiB，尚无compact输出。
 这属于批次切换过程，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 21:05 UTC连续约1分钟监视：CLI/Retina始终活跃，`entries`保持
+1,999,634,432 bytes、`keys`保持1,199,566,372 bytes，CLI CPU约87%→86%，`FGC=0`，
+根盘剩余约311GiB，`compact/`仍无输出。线程栈显示CLI在gRPC响应队列等待，Retina已由
+`RocksDB.write`返回`RocksIterator.key`，仍位于`LatestTagColumnSpill.finish`的当前批次
+整理路径。该检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。

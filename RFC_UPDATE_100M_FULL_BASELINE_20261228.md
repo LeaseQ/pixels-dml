@@ -377,6 +377,16 @@ the current tag-index write batch. The `entries` spill was
 311 GiB remained free. No compact output existed. This is a batch-transition
 checkpoint, not COMPACT completion, readback, or acceptance.
 
+At 2026-12-29 21:05 UTC, a roughly one-minute monitor showed both CLI and
+Retina continuously active while the spills remained
+`entries=1,999,634,432 bytes` and `keys=1,199,566,372 bytes`. CLI CPU moved
+from about 87% to 86%, `FGC=0`, about 311 GiB remained free, and no compact
+output existed. The CLI main thread was waiting on the gRPC response queue;
+the Retina thread had moved from `RocksDB.write` back to `RocksIterator.key`
+inside `LatestTagColumnSpill.finish`, still processing the current batch.
+This is an in-progress batch-processing checkpoint, not COMPACT completion,
+readback, or acceptance.
+
 At 2026-12-29 20:16 UTC, the active `entries` spill reached exactly
 536,870,912 bytes (512 MiB), while the `keys` spill was 1,199,566,372 bytes.
 The CLI RSS was about 34.2 GiB, CPU about 104%, and `FGC=0`. Retina remained in
