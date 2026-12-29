@@ -81,21 +81,30 @@ pixels-cli-0.2.0-SNAPSHOT-full-streamspill2-20261225.jar
 Configuration:
 
 ```text
-CLI: -Xmx32G -XX:+UseG1GC -XX:InitiatingHeapOccupancyPercent=35
+CLI: -Xmx64G -XX:+UseG1GC -XX:InitiatingHeapOccupancyPercent=35
 -Dpixels.compact.read-batch-size=4096
 -Dpixels.compact.primary-resolve-parallelism=2
 -Dpixels.compact.primary-relocate-parallelism=1
 -Dpixels.compact.input-files-per-output=1
 -Dpixels.compact.stream-publish=true
 COMPACT concurrency: -c 1
-tag columns: all 60 type/para columns
+tag columns: all 60 physical type/para columns
 ```
 
 The current client uses `forEachTagIndexEntry` and the spill-backed snapshot
-path. At the latest checkpoint it had reached `column-9-selected`; the CLI
-heap was about 24 GiB, Retina RSS about 16 GiB, and the client entry spill was
-about 3.6 GiB. Root free space was about 355 GiB and host `MemAvailable` was
-about 414 GiB. No compact physical file had been published yet.
+path. At 2026-12-29 01:49 UTC it had entered physical tag `column-43` (the
+43rd of 60 physical tag columns); `column-42` had completed its selected
+stage. The CLI RSS was about 35.8 GiB and its Java heap sample was about
+28.0 GiB used with no Full GC; Retina RSS was about 24.2 GiB. The client entry
+spill was about 17.05 GiB. Root free space was about 321 GiB and host
+`MemAvailable` was about 395 GiB. No compact physical file had been published
+yet. The process remained active with no OOM, exception, or ERROR signal.
+
+This snapshot is an in-progress checkpoint only. The compact stage is not
+reported as UPDATE batches: the 100 one-million-row UPDATE requests have
+already completed, and the current compactor serially materializes 60 physical
+tag columns. The final result still requires the compact metrics, physical
+readback, restart readback, and final timing record below.
 
 ## Acceptance still pending
 

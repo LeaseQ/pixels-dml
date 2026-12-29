@@ -1598,3 +1598,13 @@ RocksDB快照和失败备份目录，逐路径核验均已不存在。未删除`
 `INSERT_TAGGED_1B`约310GiB安全目标约62GiB；实验本身尚未启动。删除的原始备份无外部
 备份时不可从主机恢复，但路径、大小、分类和实验结论已保存在
 `RFC_CAPACITY_CLEANUP_MANIFEST_20261226.md`及相关RFC中。
+
+2026-12-29 `INSERT_THEN_UPDATE_100M`正式Compact仍在运行。100个互不重叠的
+1,000,000行UPDATE分片已全部成功；当前CLI使用`-Xmx64G`和spill-backed tag
+snapshot路径，串行处理全部60个物理标签列。远端进程在01:49 UTC仍为活动状态，
+已从`column-42`切换到`column-43`，说明第43个物理列已完成selected阶段；入口spill
+约17.05GiB，CLI RSS约35.8GiB、Java heap约28.0GiB used且`FGC=0`，Retina RSS
+约24.2GiB，宿主机`MemAvailable`约395GiB，根盘剩余约321GiB。未发现OOM、异常、
+ERROR或Compact物理输出文件。该记录是中间检查点，不是最终基线结果；完成后仍需记录
+Compact各阶段指标、输出文件数/大小、100M行及全部60个标签列的物理读回、重启读回、
+UPDATE耗时，并提交和推送最终RFC。
