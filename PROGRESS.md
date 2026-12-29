@@ -1631,6 +1631,12 @@ heap约55.5GiB used、64GiB committed。该值接近本次CLI的`-Xmx64G`上限�
 物理输出尚未生成。用户可通过远端Git提交下一步安排，后续每次操作前先fetch并检查
 远端分支。
 
+2026-12-29 05:54 UTC资源门禁更新：CLI Java heap约62.0GiB used/64GiB committed，
+老年代约93.75%，`jstat`显示发生过1次Full GC（约4.9秒）；宿主机`MemAvailable`仍约
+366GiB，运行日志未出现OOM、Java heap space、异常或ERROR。任务仍在行映射构建且没有
+Compact物理输出；这是接近JVM堆上限的监控检查点，不把它写成实验失败，后续重点观察
+Full GC是否持续、堆是否继续增长以及是否出现真实OOM。
+
 2026-12-29 05:33 UTC阶段切换：主线程已从标签索引收集进入
 `RPCIndexService.resolvePrimaryEntries`的gRPC批量解析阶段，说明前一阶段的大型标签
 快照映射已释放；CLI RSS由约35.8GiB降至约16.3GiB。入口spill约24.00GiB，CLI/Retina

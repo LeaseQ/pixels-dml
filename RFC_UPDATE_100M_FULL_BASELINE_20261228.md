@@ -110,7 +110,11 @@ the resolved row mapping; by 05:52 UTC CLI RSS was about 61.1 GiB and the
 Java heap was about 55.5 GiB used with 64 GiB committed. This is close to the
 configured heap ceiling and is being monitored for Full GC/OOM, but no such
 failure has occurred. The process remained active with no exception or ERROR
-signal.
+signal. At 05:54 UTC a resource sample showed 62.0 GiB heap used of the
+64 GiB committed heap, old generation 93.75%, and one Full GC lasting about
+4.9 seconds; host `MemAvailable` remained about 366 GiB and the log still had
+no OOM or exception. This is a near-heap-ceiling checkpoint, not a failure or
+an acceptance result.
 
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
