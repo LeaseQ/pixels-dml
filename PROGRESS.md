@@ -1866,3 +1866,11 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 `prepareTagIndexSnapshot`。这表示JVM正在继续扩展堆，尚未出现96G运行时的Full GC
 抖动；`compact/`仍为0个文件，根盘剩余约314GiB。本检查点不代表COMPACT完成、读回
 或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:07 UTC阶段证据：CLI已进入标签索引spill写入。PID 3625135的FD 249/250
+分别持有`/tmp/pixels-tag-entries-4473413225708019143.bin`（276,824,064 bytes）和
+`/tmp/pixels-tag-keys-4508428039342803702.bin`（831,517,600 bytes）；两文件均在本次
+160G运行中创建并持续增长。CLI RSS约20.9GiB、CPU约90%，Retina RSS约25.3GiB、
+CPU约140%。根盘剩余约313GiB（65%已用），`compact/`仍为0个文件。本检查点证明
+`prepareTagIndexSnapshot`正在实际落盘spill数据，不代表COMPACT完成、读回或验收，
+也不包含本地三个未提交源码文件。

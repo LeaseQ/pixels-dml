@@ -470,3 +470,13 @@ local `prepareTagIndexSnapshot` HashMap assembly (`HashMap.putTreeVal` at
 25.3 GiB RSS and 140% CPU. No compact file had been published and the root
 filesystem had about 313 GiB free. This is a phase-transition checkpoint only;
 COMPACT, readback, and acceptance remain pending.
+
+At 2026-12-29 20:07 UTC, the CLI had open file descriptors to two spill files
+created by this 160G run: `pixels-tag-entries-4473413225708019143.bin` at
+276,824,064 bytes and `pixels-tag-keys-4508428039342803702.bin` at
+831,517,600 bytes. PID 3625135 held both files while its RSS was about
+20.9 GiB and CPU about 90%; Retina remained around 25.3 GiB RSS and 140% CPU.
+The root filesystem had about 313 GiB free (65% used), and `compact/` was still
+empty. This confirms that `prepareTagIndexSnapshot` is actively spilling the
+streamed tag-index data to disk; COMPACT, readback, and acceptance remain
+pending.
