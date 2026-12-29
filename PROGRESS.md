@@ -45,6 +45,11 @@ tag-index快照构建/查找阶段；`column-48-selected`约705MiB，前一分�
 根盘约295GiB可用，`compact/`仍为0个文件。该阶段仍不等于publish、物理读回或验收成功；
 待COMPACT结束后继续记录指标、60列读回、checkpoint/restart门禁和最终RFC。
 
+**2026-12-29 16:55 UTC正式COMPACT检查点：** `column-49`已完成并切换到
+`column-50`；CLI仍活跃，CPU约71.1%、RSS约36.2GiB，当前临时列目录约281MiB，
+根盘约295GiB可用，`compact/`仍为0个文件。该阶段仍不等于publish、物理读回或验收成功；
+待COMPACT结束后继续记录指标、60列读回、checkpoint/restart门禁和最终RFC。
+
 **2026-12-28现场补记：** `INSERT_TAGGED_1B` 的128片带标签数据已全部落表并通过
 全量校验。`part-00000`先以两次3,906,250行LOAD手工验证成功（110.165s、112.714s），
 随后chunked runner从`part-00001`到`part-00127`完成127片、254次LOAD，日志记录
