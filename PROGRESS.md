@@ -1970,3 +1970,9 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 根盘剩余约311GiB，`compact/`仍无输出。线程栈显示CLI在gRPC响应队列等待，Retina已由
 `RocksDB.write`返回`RocksIterator.key`，仍位于`LatestTagColumnSpill.finish`的当前批次
 整理路径。该检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 21:07 UTC三次、间隔30秒的监视显示标签批次重新产生输出：前两次
+`entries`保持1,999,634,432 bytes，第三次增至2,020,605,952 bytes（约2.02GB），
+`keys`保持1,199,566,372 bytes。CLI CPU约85%，CLI/Retina均活跃，`FGC=0`，根盘剩余
+约311GiB，`compact/`仍无输出。该增长确认此前的批次内部整理已继续推进；本检查点不代表
+COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。

@@ -620,3 +620,12 @@ about 89% CPU, with `FGC=0`; about 311 GiB remained free and no compact output
 existed. The spill growth is evidence that the streaming tag-index phase was
 still consuming and assembling data rather than exiting or idling. This is an
 in-progress checkpoint, not COMPACT completion, readback, or acceptance.
+
+At 2026-12-29 21:07 UTC, three read-only samples taken 30 seconds apart
+showed renewed batch progress. The first two samples remained at
+`entries=1,999,634,432 bytes`; the third reached
+`entries=2,020,605,952 bytes` (about 2.02 GB), while `keys` remained
+`1,199,566,372 bytes`. CLI CPU was about 85%, both processes were active,
+`FGC=0`, about 311 GiB remained free, and no compact output existed. The
+spill growth confirms that the prior intra-batch processing continued. This
+is an in-progress checkpoint, not COMPACT completion, readback, or acceptance.
