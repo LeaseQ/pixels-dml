@@ -81,6 +81,12 @@ tag-index快照构建/查找阶段；`column-48-selected`约705MiB，前一分�
 增长至约698,828,989字节，证明selected阶段仍在推进；`compact/`仍为0个文件，根盘
 可用空间约292GiB（67%已用）。这仍不是publish、物理读回或验收结果。
 
+**2026-12-29 18:12 UTC正式COMPACT只读诊断：** 同一CLI仍活跃，CPU约71.4%、RSS约
+36.2GiB，仍在`column-55`；线程栈显示主线程为`RUNNABLE`，持续位于
+`prepareTagIndexSnapshot -> HashMap$TreeNode.find`，`jstat`显示`FGC=0`。因此本阶段
+是CPU密集的tag-index快照查找，不是Full GC抖动、死锁或OOM；selected目录在该短采样窗
+内未增长，`compact/`仍为0个文件，根盘可用约292GiB。该诊断不等于publish或验收。
+
 **2026-12-28现场补记：** `INSERT_TAGGED_1B` 的128片带标签数据已全部落表并通过
 全量校验。`part-00000`先以两次3,906,250行LOAD手工验证成功（110.165s、112.714s），
 随后chunked runner从`part-00001`到`part-00127`完成127片、254次LOAD，日志记录

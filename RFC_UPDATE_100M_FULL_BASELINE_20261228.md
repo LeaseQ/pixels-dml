@@ -272,6 +272,15 @@ within the selected phase. The `compact/` directory still contained zero
 files and root free space was about 292 GiB. This remains an in-progress
 checkpoint, not a publication, readback, or acceptance result.
 
+At 2026-12-29 18:12 UTC, a read-only diagnostic still showed the CLI active at
+about 71.4% CPU and RSS about 36.2 GiB in `column-55`. The main thread was
+`RUNNABLE` in `prepareTagIndexSnapshot -> HashMap$TreeNode.find`, and `jstat`
+reported `FGC=0`. This identifies the phase as CPU-bound tag-index snapshot
+lookup rather than Full GC churn, deadlock, or OOM. The selected directory did
+not grow during this short sample; `compact/` still contained zero files and
+root free space was about 292 GiB. This diagnostic is not a publication or
+acceptance result.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
