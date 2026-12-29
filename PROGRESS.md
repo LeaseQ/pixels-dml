@@ -1783,3 +1783,9 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未发布物理输出；
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
+
+2026-12-29 18:53 UTC阶段切换：100M正式COMPACT恢复进程（PID 3589722）已完成
+`column-58`并进入`column-59`，等待约45秒后确认切换。当前`column-59`临时目录约
+327,930,607字节；CLI仍活跃，CPU约71.8%、RSS约36.2GiB，根盘剩余约292GiB（67%）。
+`compact/`仍为0个文件，故仍未发布物理输出，尚不能开始100M全量读回或checkpoint/restart
+读回。本检查点只记录阶段推进，不把COMPACT报告为UPDATE批次，也不包含本地三个未提交源码文件。

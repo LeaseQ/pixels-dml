@@ -339,6 +339,14 @@ already completed, and the current compactor serially materializes 60 physical
 tag columns. The final result still requires the compact metrics, physical
 readback, restart readback, and final timing record below.
 
+At 2026-12-29 18:53 UTC, after an additional wait of about 45 seconds, the
+recovery CLI (PID 3589722) completed `column-58` and entered `column-59`.
+The current `column-59` temporary directory was 327,930,607 bytes (about 313
+MiB); the CLI remained active at about 71.8% CPU with RSS about 36.2 GiB, and
+root free space was about 292 GiB. The `compact/` directory still contained
+zero published files. This is a phase-transition checkpoint only; it is not
+publication, physical readback, or acceptance.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
