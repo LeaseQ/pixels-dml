@@ -524,3 +524,15 @@ about 396 GiB available, so the condition is local JVM-generation pressure,
 not physical-memory exhaustion. The active spills were about 1.09 GiB
 (`entries`) and 1.20 GiB (`keys`), with about 312 GiB free on the root
 filesystem. COMPACT, readback, and acceptance remain pending.
+
+At 2026-12-29 20:36 UTC, the CLI main thread was waiting in the gRPC
+`BlockingResponseStream`'s `ArrayBlockingQueue.take`
+(`RPCIndexService.collectStreamedTagIndexEntryChunks:391`), rather than
+exiting or throwing an error. The Retina server thread was concurrently in
+`RocksIterator.key` -> `LatestTagColumnSpill.emitLatest` ->
+`IndexServiceImpl.streamTagIndexEntries:1210`, reading and sending the tag
+index stream. The spill sizes did not change during the short
+20:35:57--20:36:21 interval, but both client and server remained active and
+`FGC=0`; about 312 GiB remained free and no compact output existed. This is
+an active stream/backpressure checkpoint, not COMPACT completion or
+acceptance.

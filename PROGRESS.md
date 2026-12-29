@@ -1906,3 +1906,11 @@ Full GC抖动。`compact/`仍为0个文件，根盘剩余约313GiB（65%已用�
 可用约396GiB，说明该占用是JVM当前代区的局部压力，不是物理内存耗尽。当前spill
 仍在增长（entries约1.09GiB、keys约1.20GiB），根盘剩余约312GiB；本检查点仍不代表
 COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:36 UTC线程状态检查：CLI主线程处于gRPC `BlockingResponseStream`
+的`ArrayBlockingQueue.take`等待（`RPCIndexService.collectStreamedTagIndexEntryChunks:391`），
+不是退出或异常；Retina服务端线程正在`RocksIterator.key`→`LatestTagColumnSpill.emitLatest`
+→`IndexServiceImpl.streamTagIndexEntries:1210`路径读取并发送数据。20:35:57至20:36:21
+期间spill大小暂未变化，但服务端仍在处理当前批次。CLI/Retina均活跃、`FGC=0`，根盘剩余
+约312GiB，`compact/`仍无输出。本检查点不代表COMPACT完成、读回或验收，也不包含本地
+三个未提交源码文件。
