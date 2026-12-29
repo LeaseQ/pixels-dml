@@ -1615,6 +1615,11 @@ UPDATE耗时，并提交和推送最终RFC。
 `MemAvailable`约395GiB、根盘剩余约315GiB，无OOM、异常或ERROR。待快照/resolve和物理
 重写结束后，仍必须做100M行及全部60列的物理读回、重启读回，并记录完整指标。
 
+2026-12-29 05:43 UTC只读线程诊断：Retina处理该主键解析请求的gRPC worker
+（TID 3588266）约94.1% CPU，CLI主线程同步等待响应，因此这是有服务端计算的长RPC，
+不是空闲连接或已证实的死锁。CLI RSS约16.0GiB，spill约24.00GiB，物理输出仍未生成，
+根盘剩余约315GiB；没有OOM、异常或ERROR。
+
 2026-12-29 05:33 UTC阶段切换：主线程已从标签索引收集进入
 `RPCIndexService.resolvePrimaryEntries`的gRPC批量解析阶段，说明前一阶段的大型标签
 快照映射已释放；CLI RSS由约35.8GiB降至约16.3GiB。入口spill约24.00GiB，CLI/Retina
