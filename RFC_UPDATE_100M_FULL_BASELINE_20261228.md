@@ -480,3 +480,12 @@ The root filesystem had about 313 GiB free (65% used), and `compact/` was still
 empty. This confirms that `prepareTagIndexSnapshot` is actively spilling the
 streamed tag-index data to disk; COMPACT, readback, and acceptance remain
 pending.
+
+At 2026-12-29 20:08 UTC, the same open spill files had grown to
+`entries=319,815,680 bytes` and `keys=960,491,956 bytes`, from
+276,824,064 and 831,517,600 bytes at the 20:07 checkpoint. The CLI RSS was
+about 24.2 GiB and CPU about 93%, with `FGC=0`; the main thread remained in
+`prepareTagIndexSnapshot` / `HashMap.putTreeVal`. Retina remained around
+25.3 GiB RSS and 140% CPU. About 313 GiB remained free on the root filesystem
+and `compact/` was still empty. This confirms continued spill writing, not
+COMPACT completion or acceptance.

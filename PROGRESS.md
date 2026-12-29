@@ -1874,3 +1874,10 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 CPU约140%。根盘剩余约313GiB（65%已用），`compact/`仍为0个文件。本检查点证明
 `prepareTagIndexSnapshot`正在实际落盘spill数据，不代表COMPACT完成、读回或验收，
 也不包含本地三个未提交源码文件。
+
+2026-12-29 20:08 UTC spill增长检查：同一对当前打开的临时文件已增至
+`entries=319,815,680 bytes`、`keys=960,491,956 bytes`（20:07检查点分别为
+276,824,064和831,517,600 bytes）。CLI RSS约24.2GiB、CPU约93%，主线程仍在
+`prepareTagIndexSnapshot`/`HashMap.putTreeVal`，`FGC=0`；Retina约25.3GiB RSS、
+140% CPU。根盘剩余约313GiB（65%已用），`compact/`仍为空。本检查点证明spill仍在
+持续写入，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
