@@ -1932,3 +1932,9 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 组装收到的标签索引；Retina仍在`emitSelected`发送数据。CLI/Retina均活跃、`FGC=0`，
 根盘剩余约311GiB，`compact/`仍无输出。本检查点不代表COMPACT完成、读回或验收，也不
 包含本地三个未提交源码文件。
+2026-12-29 20:47 UTC流式批次继续：`entries` spill已增至1,600,126,976 bytes（约
+1.60GB），`keys`仍为1,199,566,372 bytes。CLI主线程暂回到gRPC
+`BlockingResponseStream`/`ArrayBlockingQueue.take`等待，Retina服务端线程在
+`RocksIterator.value`→`LatestTagColumnSpill.emitLatest`继续读取当前批次。CLI/Retina
+均活跃、`FGC=0`；整机可用内存约395GiB，根盘剩余约311GiB，`compact/`仍无输出。
+本检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。

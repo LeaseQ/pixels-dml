@@ -563,3 +563,13 @@ actively assembling the received tag-index entries; Retina remained in
 `emitSelected` sending data. Both processes were active with `FGC=0`, about
 311 GiB remained free, and no compact output existed. This is an in-progress
 client-assembly checkpoint, not COMPACT completion, readback, or acceptance.
+
+At 2026-12-29 20:47 UTC, the `entries` spill had reached 1,600,126,976 bytes
+(about 1.60 GB), while `keys` remained 1,199,566,372 bytes. The CLI main
+thread had temporarily returned to the gRPC `BlockingResponseStream` /
+`ArrayBlockingQueue.take` wait, while the Retina server thread remained in
+`RocksIterator.value` -> `LatestTagColumnSpill.emitLatest` reading the current
+batch. Both processes were active with `FGC=0`; about 395 GiB of physical
+memory was available and about 311 GiB remained free on the root filesystem.
+No compact output existed. This is an active streaming checkpoint, not
+COMPACT completion, readback, or acceptance.
