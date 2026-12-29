@@ -1656,3 +1656,8 @@ Full GC是否持续、堆是否继续增长以及是否出现真实OOM。
 06:06 UTC确认新PID存活并进入`column-0`，新的临时目录约941MiB，新的entry spill仍为
 0字节；旧失败spill未复用，目标`compact/`仍无发布文件。本次是OOM后的常规工程恢复运行，
 不把它与上一轮失败或最终基线结果混计。
+
+2026-12-29 后续方案已记录到 `RFC_1B_REDESIGN_PLAN_20261229.md`：当前先完成
+100M正式COMPACT、60列读回和restart验收，不在同一实验机启动1B或其它新测试；随后
+在100M上验证UpdateBatch、自适应rowSet、rowId和分区增量COMPACT原型，通过后再执行
+1B容量门禁。方案明确区分当前100M 96G恢复运行与1B基线，不把前者外推为1B证据。
