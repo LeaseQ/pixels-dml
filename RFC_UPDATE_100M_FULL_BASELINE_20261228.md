@@ -92,11 +92,11 @@ tag columns: all 60 physical type/para columns
 ```
 
 The current client uses `forEachTagIndexEntry` and the spill-backed snapshot
-path. At 2026-12-29 02:00 UTC it had entered physical tag `column-44` (the
-44th of 60 physical tag columns); `column-43` had completed its selected
+path. At 2026-12-29 05:23 UTC it had entered physical tag `column-59` (the
+59th of 60 physical tag columns); `column-58` had completed its selected
 stage. The CLI RSS was about 35.8 GiB and its Java heap sample was about
 28.0 GiB used with no Full GC; Retina RSS was about 24.2 GiB. The client entry
-spill was about 17.39 GiB. Root free space was about 321 GiB and host
+spill was about 23.60 GiB. Root free space was about 314 GiB and host
 `MemAvailable` was about 395 GiB. No compact physical file had been published
 yet. The process remained active with no OOM, exception, or ERROR signal.
 
