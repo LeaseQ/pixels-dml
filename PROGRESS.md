@@ -1620,6 +1620,11 @@ UPDATE耗时，并提交和推送最终RFC。
 不是空闲连接或已证实的死锁。CLI RSS约16.0GiB，spill约24.00GiB，物理输出仍未生成，
 根盘剩余约315GiB；没有OOM、异常或ERROR。
 
+2026-12-29 05:50 UTC阶段切换：CLI主线程已离开`resolvePrimaryEntries`的gRPC等待，进入
+`PixelsTagCompactor.prepareTagIndexSnapshot`中的`HashMap.computeIfAbsent`行映射构建；
+CLI RSS约47.2GiB，说明解析响应已返回、客户端正在构建已解析行位置映射。Compact物理
+输出仍未生成，且没有OOM、异常或ERROR；根盘剩余约315GiB。
+
 2026-12-29 05:33 UTC阶段切换：主线程已从标签索引收集进入
 `RPCIndexService.resolvePrimaryEntries`的gRPC批量解析阶段，说明前一阶段的大型标签
 快照映射已释放；CLI RSS由约35.8GiB降至约16.3GiB。入口spill约24.00GiB，CLI/Retina

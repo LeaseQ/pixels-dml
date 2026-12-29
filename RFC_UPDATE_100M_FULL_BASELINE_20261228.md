@@ -103,9 +103,11 @@ yet. At 05:33 UTC the main thread had advanced into the bounded
 `resolvePrimaryEntries` gRPC phase (`RPCIndexService.resolvePrimaryEntries`),
 after the large tag-snapshot map was released; CLI RSS fell to about 16.3 GiB.
 At 05:43 UTC a Retina gRPC worker handling the request was consuming about
-94% CPU, so the CLI's synchronous wait is backed by active server work rather
-than an idle connection. The process remained active with no OOM, exception,
-or ERROR signal.
+94% CPU, so the CLI's synchronous wait was backed by active server work rather
+than an idle connection. By 05:50 UTC the CLI had left the gRPC wait and was
+running `HashMap.computeIfAbsent` in `prepareTagIndexSnapshot` while building
+the resolved row mapping; CLI RSS was about 47.2 GiB. The process remained
+active with no OOM, exception, or ERROR signal.
 
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
