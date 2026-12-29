@@ -1887,3 +1887,9 @@ CPU约140%。根盘剩余约313GiB（65%已用），`compact/`仍为0个文件�
 已进入`LatestTagColumnSpill.add`/RocksDB WriteBatch批量写入路径，RSS约25.3GiB、
 CPU约140%。根盘剩余约314GiB（64%已用），`compact/`仍为空。本检查点不代表COMPACT
 完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:16 UTC spill里程碑：`entries`临时文件达到536,870,912 bytes（512MiB），
+`keys`文件为1,199,566,372 bytes。CLI RSS约34.2GiB、CPU约104%、`FGC=0`；Retina
+仍在`LatestTagColumnSpill.add`/RocksDB WriteBatch路径，RSS约25.3GiB、CPU约140%。
+根盘剩余约313GiB（64%已用），`compact/`仍为空。本检查点不代表COMPACT完成、读回
+或验收，也不包含本地三个未提交源码文件。

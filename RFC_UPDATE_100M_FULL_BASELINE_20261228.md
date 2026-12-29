@@ -356,6 +356,14 @@ CPU with RSS about 36.2 GiB, and root free space was about 291 GiB. The
 internal COMPACT phase checkpoint only, not publication, readback, or
 acceptance.
 
+At 2026-12-29 20:16 UTC, the active `entries` spill reached exactly
+536,870,912 bytes (512 MiB), while the `keys` spill was 1,199,566,372 bytes.
+The CLI RSS was about 34.2 GiB, CPU about 104%, and `FGC=0`. Retina remained in
+`LatestTagColumnSpill.add` / RocksDB `WriteBatch` at about 25.3 GiB RSS and
+140% CPU. About 313 GiB remained free on the root filesystem (64% used), and
+`compact/` was still empty. This is a progress checkpoint only; COMPACT,
+readback, and acceptance remain pending.
+
 At 2026-12-29 19:05 UTC, both the `column-59` and `column-59-selected`
 temporary directories had been cleaned up, but the CLI (PID 3589722) remained
 active and `compact/` still contained zero published files. A read-only thread
