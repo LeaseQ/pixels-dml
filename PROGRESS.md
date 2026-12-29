@@ -1950,3 +1950,10 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 `FGC=0`，根盘剩余约311GiB，`compact/`仍无输出。该增长证明当前任务仍在消费/整理标签
 数据，而非空转或退出。本检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交
 源码文件。
+
+2026-12-29 20:56 UTC线程栈确认当前瓶颈：CLI主线程处于
+`HashMap$TreeNode.find`→`PixelsTagCompactor.prepareTagIndexSnapshot:522`的全量标签索引
+组装；Retina服务端线程处于`RocksDB.write`→`LatestTagColumnSpill.flush`→
+`IndexServiceImpl.streamTagIndexEntries:1210`的批量落盘/发送。两端均为RUNNABLE，
+`entries` spill约1.76GB、`keys`约1.20GB，`FGC=0`，根盘剩余约312GiB，尚无compact输出。
+这解释了当前耗时，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。

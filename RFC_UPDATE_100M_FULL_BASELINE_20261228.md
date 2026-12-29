@@ -356,6 +356,17 @@ CPU with RSS about 36.2 GiB, and root free space was about 291 GiB. The
 internal COMPACT phase checkpoint only, not publication, readback, or
 acceptance.
 
+At 2026-12-29 20:56 UTC, thread inspection localized the active bottleneck:
+the CLI main thread was RUNNABLE in
+`HashMap$TreeNode.find` -> `PixelsTagCompactor.prepareTagIndexSnapshot:522`,
+assembling the full tag-index snapshot, while the Retina server thread was
+RUNNABLE in `RocksDB.write` -> `LatestTagColumnSpill.flush` ->
+`IndexServiceImpl.streamTagIndexEntries:1210`, flushing and streaming the
+latest tag entries. The `entries` spill was about 1.76 GB, `keys` about 1.20
+GB, `FGC=0`, and about 312 GiB remained free. No compact output existed. This
+is an active bottleneck checkpoint, not COMPACT completion, readback, or
+acceptance.
+
 At 2026-12-29 20:16 UTC, the active `entries` spill reached exactly
 536,870,912 bytes (512 MiB), while the `keys` spill was 1,199,566,372 bytes.
 The CLI RSS was about 34.2 GiB, CPU about 104%, and `FGC=0`. Retina remained in
