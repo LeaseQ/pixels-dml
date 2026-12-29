@@ -439,3 +439,17 @@ following are recorded:
 
 The current remote process is intentionally left running; no other experiment
 arm is started from this target while it is in progress.
+
+## 160G recovery checkpoint
+
+At 2026-12-29 19:47 UTC, the same `streamspill2` COMPACT was relaunched with
+`-Xmx160G`; no other compaction or optimization parameter was changed. At the
+19:58 UTC checkpoint, the CLI (PID 3625135) was still waiting for the Retina
+tag-index stream with RSS about 182 MiB. Retina (PID 3505978) used about
+25.3 GiB RSS and about 140% CPU. Its `grpc-default-executor-15` remained in
+`PixelsTagIndex$LatestTagColumnSpill` / `forEachLatestEntryChunk`, with about
+560 seconds of accumulated CPU time, which is evidence of active tag-index
+scanning and spill processing rather than an idle client or a lost connection.
+The `compact/` directory still contained zero files and the root filesystem
+had about 314 GiB free. This is an in-progress checkpoint only; it is not a
+successful COMPACT, readback, or acceptance result.

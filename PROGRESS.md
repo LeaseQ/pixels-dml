@@ -1845,3 +1845,12 @@ Retina进程（PID 3505978）约142% CPU、RSS约25GiB，确认服务端正在�
 253.5秒，`compact/`始终为0个文件；根盘回升至约315GiB（64%）。本次96G恢复运行仍是
 失败证据，不计入吞吐或成功基线；此前已完成的100M INSERT和100批UPDATE仍保留，但
 UPDATE后的COMPACT/读回/重启验收未完成。本记录不包含本地三个未提交源码文件。
+
+2026-12-29 19:47--19:58 UTC开始160G恢复重试：使用与96G失败运行相同的
+streamspill2配置，仅将CLI堆上限提高到`-Xmx160G`。截至19:58，CLI（PID
+3625135）仍在等待Retina的标签索引流，RSS约182MiB；Retina（PID 3505978）
+RSS约25.3GiB、CPU约140%。Retina的`grpc-default-executor-15`持续处于
+`PixelsTagIndex$LatestTagColumnSpill`/`forEachLatestEntryChunk`，CPU累计约560秒，
+证明服务端正在扫描和整理标签索引，而非空转或失联。`compact/`仍为0个文件，
+根盘剩余约314GiB（64%）。本检查点不代表COMPACT完成、读回或验收；实验继续运行，
+不启动其他实验臂，也不包含本地三个未提交源码文件。
