@@ -1938,3 +1938,9 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 `RocksIterator.value`→`LatestTagColumnSpill.emitLatest`继续读取当前批次。CLI/Retina
 均活跃、`FGC=0`；整机可用内存约395GiB，根盘剩余约311GiB，`compact/`仍无输出。
 本检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:49 UTC服务端批处理阶段：spill暂保持`entries=1,600,126,976 bytes`、
+`keys=1,199,566,372 bytes`，CLI仍在gRPC响应队列等待；Retina线程已进入
+`WriteBatch.put`→`LatestTagColumnSpill.emitLatest`，正在把当前标签条目写入批处理。
+两端仍活跃、`FGC=0`，根盘剩余约311GiB，`compact/`仍无输出。本检查点不代表COMPACT
+完成、读回或验收，也不包含本地三个未提交源码文件。

@@ -573,3 +573,11 @@ batch. Both processes were active with `FGC=0`; about 395 GiB of physical
 memory was available and about 311 GiB remained free on the root filesystem.
 No compact output existed. This is an active streaming checkpoint, not
 COMPACT completion, readback, or acceptance.
+
+At 2026-12-29 20:49 UTC, the spills temporarily remained at
+`entries=1,600,126,976 bytes` and `keys=1,199,566,372 bytes`, with the CLI
+still waiting on the gRPC response queue. The Retina thread had advanced into
+`WriteBatch.put` -> `LatestTagColumnSpill.emitLatest`, writing the current tag
+entries into a batch. Both processes remained active with `FGC=0`; about 311
+GiB remained free and no compact output existed. This is an active server-side
+batch-write checkpoint, not COMPACT completion, readback, or acceptance.
