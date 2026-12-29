@@ -143,6 +143,14 @@ bytes and a new temporary root of about 941 MiB. The previous 24 GiB failed
 spill was retained and is not reused. No compact output had been published at
 this checkpoint.
 
+Progress checkpoint at 2026-12-29 14:19 UTC: the recovery process completed
+physical columns `column-0` through `column-37` and advanced to
+`column-38`. The `compact/` directory still contained zero files, so this is
+not yet a publication or acceptance result. The CLI remained active at about
+70% CPU with RSS about 36.2 GiB; root free space was about 300 GiB. The
+current temporary root contained only `column-38`, consistent with the prior
+columns having completed their temporary stages.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.

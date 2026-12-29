@@ -17,10 +17,11 @@ OOM/租约/磁盘失败；UPDATE后物理标签仍为NULL，符合COMPACT前增�
 不计入基线结果。隔离Retina按`getRetinaStatus -> markReady(recoveryEpoch)`恢复READY
 后，改用远端已有的`full-streamspill2-20261225.jar`（调用有界
 `forEachTagIndexEntry/prepareTagIndexSnapshot`）重新启动同一目标的COMPACT，未重跑
-INSERT或UPDATE。当前仍在标签索引逐列外排，已推进到`column-9-selected`，客户端
-entry spill约3.6GiB，CLI堆约24GiB、Retina CPU约131%，根盘约355GiB可用，compact
-物理文件仍为0。物理重写、发布、60列读回、checkpoint/restart门禁和RFC最终验收待
-COMPACT完成后补记；当前不启动其它规模、重复、预热、并发梯度、限速或新优化实验。
+INSERT或UPDATE。2026-12-29 14:19 UTC现场核查显示已完成物理`column-0`至
+`column-37`并切换到`column-38`；CLI约70% CPU、RSS约36.2GiB，根盘约300GiB可用，
+`compact/`仍为0个文件。该阶段进展不等于publish或验收成功；物理重写、发布、60列
+读回、checkpoint/restart门禁和RFC最终验收待COMPACT完成后补记。当前不启动其它规模、
+重复、预热、并发梯度、限速或新优化实验。
 
 **2026-12-28现场补记：** `INSERT_TAGGED_1B` 的128片带标签数据已全部落表并通过
 全量校验。`part-00000`先以两次3,906,250行LOAD手工验证成功（110.165s、112.714s），
