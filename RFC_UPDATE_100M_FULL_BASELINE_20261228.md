@@ -321,6 +321,14 @@ active at about 71.7% CPU with RSS about 36.2 GiB; `compact/` still contained
 zero files and root free space was about 292 GiB. This remains an in-progress
 checkpoint, not publication, physical readback, or acceptance.
 
+At 2026-12-29 18:39 UTC, `column-57` had completed and been cleaned up, and
+the recovery process had advanced to `column-58`. The CLI remained active at
+about 71.6% CPU with RSS about 36.2 GiB; the current `column-58` temporary
+directory was 86,524,494 bytes (about 83 MiB). Root free space rose to about
+293 GiB after cleanup, and `compact/` still contained zero files. This confirms
+continued physical-column progress but is not yet publication, physical
+readback, or acceptance.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
