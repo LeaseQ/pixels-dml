@@ -288,6 +288,14 @@ was 365,848,095 bytes (about 349 MiB); `compact/` still contained zero files
 and root free space was about 293 GiB. This confirms continued physical-column
 rewrite progress but is not yet publication, physical readback, or acceptance.
 
+At 2026-12-29 18:16 UTC, the main `column-56` temporary directory had reached
+1,036,151,546 bytes (about 989 MiB), and `column-56-selected` had appeared
+(about 58,495,626 bytes in the latest sample). This shows that the column had
+entered its selected/index phase after base physical generation. The CLI was
+still active at about 71.7% CPU with RSS about 36.2 GiB; `compact/` still
+contained zero files and root free space was about 292 GiB. This remains an
+in-progress checkpoint, not publication, physical readback, or acceptance.
+
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;
 the CLI still has to finish the snapshot/resolve path and the physical rewrite.
