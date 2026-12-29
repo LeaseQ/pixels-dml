@@ -536,3 +536,12 @@ index stream. The spill sizes did not change during the short
 `FGC=0`; about 312 GiB remained free and no compact output existed. This is
 an active stream/backpressure checkpoint, not COMPACT completion or
 acceptance.
+
+At 2026-12-29 20:38 UTC, the CLI main thread was still waiting on the gRPC
+response queue, while the Retina server thread had advanced from
+`RocksIterator.key` to `RocksDB.write` -> `LatestTagColumnSpill.emitLatest`.
+The server was therefore writing the current tag-index batch rather than
+idling. The `entries` and `keys` spills remained about 1.20 GiB, `FGC=0`, and
+both CLI and Retina were active; about 311 GiB remained free and no compact
+output had appeared. This is an active batch-assembly checkpoint, not COMPACT
+completion, readback, or acceptance.

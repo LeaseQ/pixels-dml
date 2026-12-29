@@ -1914,3 +1914,9 @@ COMPACT完成、读回或验收，也不包含本地三个未提交源码文件�
 期间spill大小暂未变化，但服务端仍在处理当前批次。CLI/Retina均活跃、`FGC=0`，根盘剩余
 约312GiB，`compact/`仍无输出。本检查点不代表COMPACT完成、读回或验收，也不包含本地
 三个未提交源码文件。
+
+2026-12-29 20:38 UTC服务端阶段细化：CLI主线程仍在gRPC响应队列等待，Retina服务端线程
+已由`RocksIterator.key`推进到`RocksDB.write`→`LatestTagColumnSpill.emitLatest`路径，
+正在写入当前spill/标签批次。entries和keys仍约1.20GiB，`FGC=0`，CLI/Retina均活跃，
+根盘剩余约311GiB，尚无compact输出。本检查点表明服务端仍在执行批次整理，不代表
+COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
