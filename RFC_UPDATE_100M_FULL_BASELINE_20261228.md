@@ -505,3 +505,13 @@ was about 31.9 GiB, CPU about 104%, and `FGC=0`. Retina had moved into the
 and 140% CPU. About 314 GiB remained free on the root filesystem and
 `compact/` was still empty. This remains an in-progress resource checkpoint,
 not COMPACT completion, readback, or acceptance.
+
+At 2026-12-29 20:31 UTC, the 160G CLI (PID 3625135) had been active for about
+44 minutes, with RSS about 34.5 GiB and CPU about 101%; Retina (PID 3505978)
+remained active at about 25.3 GiB RSS and 140% CPU. The active `entries` spill
+had grown to about 902 MiB while the `keys` spill remained about 1.2 GiB.
+`jstat` still reported `FGC=0`, so the tag-index snapshot/spill phase was
+continuing without the Full-GC thrashing seen in the 96G run. `compact/` still
+contained zero files and about 313 GiB remained free on the root filesystem
+(65% used). This is an in-progress checkpoint only; COMPACT, readback, and
+acceptance remain pending.

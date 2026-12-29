@@ -1893,3 +1893,10 @@ CPU约140%。根盘剩余约314GiB（64%已用），`compact/`仍为空。本检
 仍在`LatestTagColumnSpill.add`/RocksDB WriteBatch路径，RSS约25.3GiB、CPU约140%。
 根盘剩余约313GiB（64%已用），`compact/`仍为空。本检查点不代表COMPACT完成、读回
 或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 20:31 UTC低频跟进：160G CLI（PID 3625135）已运行约44分钟，仍为活跃
+`Sl`状态，RSS约34.5GiB、CPU约101%；Retina（PID 3505978）仍活跃，RSS约25.3GiB、
+CPU约140%。本次运行的`entries` spill已增至约902MiB，`keys`保持约1.2GiB，
+`jstat`仍为`FGC=0`，说明标签索引快照/流式spill仍在推进，没有出现96G运行时的
+Full GC抖动。`compact/`仍为0个文件，根盘剩余约313GiB（65%已用）。本检查点不
+代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
