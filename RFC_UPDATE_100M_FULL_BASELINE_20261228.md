@@ -581,3 +581,11 @@ still waiting on the gRPC response queue. The Retina thread had advanced into
 entries into a batch. Both processes remained active with `FGC=0`; about 311
 GiB remained free and no compact output existed. This is an active server-side
 batch-write checkpoint, not COMPACT completion, readback, or acceptance.
+
+At 2026-12-29 20:54 UTC, the `entries` spill had grown to
+`1,667,235,840 bytes` (about 1.67 GB), while `keys` remained
+`1,199,566,372 bytes`. The CLI had been active for about 1 hour 7 minutes at
+about 89% CPU, with `FGC=0`; about 311 GiB remained free and no compact output
+existed. The spill growth is evidence that the streaming tag-index phase was
+still consuming and assembling data rather than exiting or idling. This is an
+in-progress checkpoint, not COMPACT completion, readback, or acceptance.
