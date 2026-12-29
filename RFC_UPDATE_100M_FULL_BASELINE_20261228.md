@@ -114,7 +114,21 @@ signal. At 05:54 UTC a resource sample showed 62.0 GiB heap used of the
 64 GiB committed heap, old generation 93.75%, and one Full GC lasting about
 4.9 seconds; host `MemAvailable` remained about 366 GiB and the log still had
 no OOM or exception. This is a near-heap-ceiling checkpoint, not a failure or
-an acceptance result.
+an acceptance result. At 05:57 UTC the same process reached 67.08 GiB used,
+entered repeated Full GC (22 collections, 115.3 seconds cumulative), and
+terminated with `java.lang.OutOfMemoryError: Java heap space`. No compact
+physical file was published before termination.
+
+### Formal attempt result: client OOM before publication
+
+The formal `streamspill2` attempt is a failed engineering run, not a baseline
+result. The 100 UPDATE batches and the tag-index snapshot collection completed
+far enough to enter primary resolution and row-mapping construction, but the
+CLI exhausted its `-Xmx64G` heap while building the resolved row mapping. The
+target's `compact/` output directory remained empty, and the source ordered
+data was not replaced. Host memory was not exhausted (`MemAvailable` was still
+about 366 GiB); the limiting resource was the CLI JVM heap. The failure is
+retained as evidence for the next recovery run.
 
 The disappearance of the temporary `column-*` directory is only an internal
 snapshot checkpoint. It does not satisfy publication or readback acceptance;

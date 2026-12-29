@@ -1642,3 +1642,10 @@ Full GC是否持续、堆是否继续增长以及是否出现真实OOM。
 快照映射已释放；CLI RSS由约35.8GiB降至约16.3GiB。入口spill约24.00GiB，CLI/Retina
 仍存活，根盘剩余约315GiB。Compact物理输出仍未生成，且没有OOM、异常或ERROR；该阶段
 仍需完成primary resolve、物理重写、发布和全部读回校验。
+
+2026-12-29 05:57 UTC正式记录：`streamspill2 -Xmx64G` Compact进程在行映射构建阶段
+真实触发`java.lang.OutOfMemoryError: Java heap space`并按`ExitOnOutOfMemoryError`
+退出；退出前heap约67.08GiB、Full GC累计22次/约115.3秒，宿主机仍约366GiB
+`MemAvailable`。目标`compact/`目录保持为空，未发布任何物理文件，故这次是失败的工程
+运行/容量证据，不是基线结果；已保留日志和全部进程/资源证据。下一步需在远端Git安排
+确认后，以更高CLI堆上限或其他常规内存修复重新执行同一基线，不能把本次失败计入吞吐。
