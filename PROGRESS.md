@@ -1818,3 +1818,8 @@ Retina进程（PID 3505978）约142% CPU、RSS约25GiB，确认服务端正在�
 `HashMap.computeIfAbsent`组装路径（line 644），说明resolve结果已返回并开始构建下一阶段
 索引结构。`FGC=0`，Retina仍约141% CPU，`compact/`和临时目录仍无发布文件。本记录只
 表示内部阶段推进，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 19:28 UTC资源检查：CLI RSS进一步升至约54.0GiB、CPU约75.4%；线程栈仍在
+`HashMap.hash` → `HashMap.computeIfAbsent`（`prepareTagIndexSnapshot:644`），`FGC=0`，
+说明标签索引结构仍在增长且没有Full GC风暴。`compact/`和临时目录仍无发布文件，
+本检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。

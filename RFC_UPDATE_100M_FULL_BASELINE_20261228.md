@@ -389,6 +389,13 @@ resolve result had returned and the next index structure was being assembled.
 `FGC=0`; no compact or temporary output had yet been published. This is an
 internal phase-progress checkpoint, not completion or acceptance.
 
+At 2026-12-29 19:28 UTC, CLI RSS had increased further to about 54.0 GiB and
+CPU was about 75.4%. The main thread remained in
+`HashMap.hash` → `HashMap.computeIfAbsent` at
+`prepareTagIndexSnapshot:644`, while `FGC=0`; this indicates continued index
+structure assembly without a Full GC storm. No compact or temporary output had
+yet been published. This remains an internal progress checkpoint only.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
