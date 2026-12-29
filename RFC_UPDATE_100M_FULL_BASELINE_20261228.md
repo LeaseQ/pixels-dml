@@ -402,6 +402,13 @@ about 81.0%. The main thread remained in `prepareTagIndexSnapshot:644` and
 remained below the `-Xmx96G` limit. This is an internal index-build checkpoint,
 not completion, readback, or acceptance.
 
+At 2026-12-29 19:37 UTC, during index assembly the CLI RSS reached about 96.4
+GiB and old-generation occupancy briefly reached about 99.3%. The JVM then
+performed one natural Full GC (`FGC=1`, cumulative pause about 10.0 seconds),
+after which old-generation occupancy fell to about 94.1%. The process remained
+alive without OOM and no compact output had been published. This records real
+memory pressure in the 96G recovery run; it is not a completed result.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
