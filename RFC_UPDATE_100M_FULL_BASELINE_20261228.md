@@ -374,6 +374,13 @@ the ThreadlessExecutor. RSS had dropped from about 36.2 GiB to about 16.9 GiB;
 been published. This is an internal resolve-phase checkpoint, not completion
 or acceptance.
 
+At 2026-12-29 19:12 UTC, the remote Retina process (PID 3505978) was observed
+at about 142% CPU and 25 GiB RSS while the CLI waited synchronously in
+`resolvePrimaryEntries`. This confirms that the RPC server was actively
+processing the resolve request rather than leaving the CLI idle or deadlocked.
+No compact or temporary output had yet been published; this remains an
+internal resolve-phase checkpoint only.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the

@@ -1807,3 +1807,8 @@ RSS约36.2GiB，根盘剩余约291GiB（67%）。`compact/`仍为0个文件，�
 gRPC解析阶段，当前在ThreadlessExecutor等待RPC返回；这不是进程退出或死锁证据。
 RSS已从约36.2GiB降至约16.9GiB，`FGC=0`，CLI仍活跃，`compact/`和临时目录仍无发布文件。
 本阶段只记录内部解析进度，不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
+
+2026-12-29 19:12 UTC RPC侧核验：CLI主线程仍在`resolvePrimaryEntries`同步等待，但远端
+Retina进程（PID 3505978）约142% CPU、RSS约25GiB，确认服务端正在实际处理解析请求，
+不是客户端空等或死锁。CLI RSS约16.9GiB，`compact/`和临时目录仍无发布文件；本阶段
+仍不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
