@@ -645,3 +645,11 @@ continued `entries` growth: `2,193,620,992` -> `2,222,981,120` ->
 `FGC=0`, about 311 GiB remained free, and no compact output existed. The tag
 stream was still progressing. This is not COMPACT completion, readback, or
 acceptance.
+
+At 2026-12-29 21:13 UTC, three samples taken 30 seconds apart confirmed
+continued `entries` growth: `2,315,255,808` -> `2,345,664,512` ->
+`2,378,170,368 bytes` (about 2.38 GB), while `keys` remained
+`1,199,566,372 bytes`. CLI CPU was about 86.2%, both processes were active,
+`FGC=0`, about 311 GiB remained free, and no compact output existed. The tag
+stream continued to progress. This is not COMPACT completion, readback, or
+acceptance.
