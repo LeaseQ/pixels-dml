@@ -396,6 +396,12 @@ CPU was about 75.4%. The main thread remained in
 structure assembly without a Full GC storm. No compact or temporary output had
 yet been published. This remains an internal progress checkpoint only.
 
+At 2026-12-29 19:30 UTC, CLI RSS had increased to about 57.9 GiB and CPU was
+about 81.0%. The main thread remained in `prepareTagIndexSnapshot:644` and
+`FGC=0`; there was still no Full GC storm or published output. The process
+remained below the `-Xmx96G` limit. This is an internal index-build checkpoint,
+not completion, readback, or acceptance.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
