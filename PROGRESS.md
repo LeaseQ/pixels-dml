@@ -1795,3 +1795,9 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 1,036,151,742字节，`column-59-selected`约17,143,580字节；CLI仍活跃，CPU约71.9%、
 RSS约36.2GiB，根盘剩余约291GiB（67%）。`compact/`仍为0个文件，尚未发布或开始
 物理读回。本记录仍只代表COMPACT内部阶段，不计作UPDATE批次，且不包含本地三个未提交源码文件。
+
+2026-12-29 19:05 UTC收尾检查：`column-59`及其`column-59-selected`临时目录已清理，
+但CLI（PID 3589722）仍活跃，`compact/`仍为0个已发布文件。只读线程栈显示主线程
+仍在`PixelsTagCompactor.prepareTagIndexSnapshot`的`HashMap$TreeNode.find`路径，CPU约
+71.8%、RSS约36.2GiB，根盘剩余约292GiB（67%）。因此该清理只代表内部阶段推进，
+不代表发布、读回或验收完成；本记录不包含本地三个未提交源码文件。

@@ -356,6 +356,15 @@ CPU with RSS about 36.2 GiB, and root free space was about 291 GiB. The
 internal COMPACT phase checkpoint only, not publication, readback, or
 acceptance.
 
+At 2026-12-29 19:05 UTC, both the `column-59` and `column-59-selected`
+temporary directories had been cleaned up, but the CLI (PID 3589722) remained
+active and `compact/` still contained zero published files. A read-only thread
+dump showed the main thread still in
+`PixelsTagCompactor.prepareTagIndexSnapshot` through
+`HashMap$TreeNode.find`; CPU was about 71.8%, RSS about 36.2 GiB, and root free
+space about 292 GiB. Cleanup is therefore only an internal phase transition,
+not publication, readback, or acceptance.
+
 ## Acceptance still pending
 
 This RFC is not accepted until the current COMPACT completes and all of the
