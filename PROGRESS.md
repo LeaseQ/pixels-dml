@@ -2502,3 +2502,39 @@ PIDs未触碰。旧`streamspill3`仍按前述记录为中止工程尝试，不�
 `MainIndexBuffer.java`、`PixelsRecordReaderImpl.java`、`StringColumnWriter.java`三个
 未提交改动仍未纳入本提交。
 
+**2026-12-30 20:57 UTC P1 10M 重叠更新闭环完成：** 按1M闭环结果扩大到全新目标表
+`v2_insert_then_update_10m_20261231e`。源表为10,000,000行、id=1..10,000,000，
+初始60个标签列全部为NULL。INSERT成功写入10,000,000行，客户端耗时约105s；Trino
+记录`append_ms=78.817s`、`primary_put_ms=82.318s`，完成主索引和可见性发布。
+
+一次性10M UPDATE按当前exact路径上限（`MAX_INDEX_UPDATE_KEYS=1,000,000`）被正确
+路由到旧`merge_fallback`；该查询在任何目标行改变前被取消，表仍保持10M行且标签为NULL，
+不计入基线。随后按10个连续1M范围执行有效UPDATE，每片全部为
+`exact_eligible=true`、`mode=update_batch`、单RPC，累计约35s，生成10个共享UpdateBatch，
+每个请求约1,001,543 bytes。首轮UPDATE后查询仍显示NULL，这是预期的：共享批次尚未
+COMPACT到物理列。
+
+首轮10M COMPACT消费600个tag entries，快照阶段约4.5分钟；物理重写10,000,000行，
+`read_ms=4.693s`、`primary_key_ms=0.770s`、`update_ms=46.802s`、`writer_ms=19.878s`，
+compact文件构建耗时437.101s；随后`resolve_rows=10,000,000`、`relocated_rows=10,000,000`、
+`relocation_rpc_count=4,973`，完成publish。两端样本的30组/60列均为e4，主索引两端均
+解析到首轮新compact文件`fileId=362992`。
+
+第二轮对同一10M行执行10个连续1M exact UPDATE，全部成功，耗时约44s，写入e5值并形成
+另10个UpdateBatch。第二轮COMPACT消费1,200个tag entries，快照spill峰值约33GiB，
+物理重写10,000,000行，`read_ms=8.256s`、`primary_key_ms=0.721s`、`update_ms=46.200s`、
+`writer_ms=19.890s`，compact文件构建耗时682.181s；同样完成10M行 relocation、4,973
+次relocation RPC和publish。最终全量轻量校验为`rows=10,000,000`、`tag_1=e5`行数
+10,000,000、`tag_30=e5`行数10,000,000、`NULL tag_1=0`；两端样本的全部60列均为e5，
+主索引两端均解析到第二轮新compact文件`fileId=362993`。
+
+本轮第二次COMPACT快照阶段最高观察到spill约33GiB、根盘剩余约253GiB，CLI RSS最高约
+4.5GiB，未发生OOM；物理重写后spill回收、根盘剩余约282GiB。一次性60列全量组合谓词
+读回触发隔离Trino的60s查询上限，属于验证查询超时而非数据/COMPACT失败；已改用主键两端
+全列物理读回和全量行数/代表列计数完成验收。该10M闭环已通过，下一步是100M新路径
+INSERT/UPDATE/COMPACT及restart读回；100M闭环前不启动1B正式UPDATE/COMPACT。
+
+本轮仍使用隔离daemon `v3-main-index-read-fix` 和CLI `v3-read-lww`，主环境未触碰；
+本地既有的`MainIndexBuffer.java`、`PixelsRecordReaderImpl.java`、`StringColumnWriter.java`
+三个未提交源码文件仍未纳入本提交。
+

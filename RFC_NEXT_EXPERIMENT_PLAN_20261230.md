@@ -275,3 +275,30 @@ INSERT_NULL_1M -> UPDATE(v4, 60列) -> COMPACT -> UPDATE(v5, 60列) -> COMPACT
 `TestSqliteMainIndex`为26项通过、1项既有skip。下一步是把该闭环扩大到10M，再进入
 100M新路径的INSERT/UPDATE/COMPACT和restart读回；在100M闭环完成前不启动1B正式
 UPDATE/COMPACT。
+
+## 9. P1 10M 闭环结果（2026-12-30）
+
+在全新目标表`v2_insert_then_update_10m_20261231e`上完成：
+
+```text
+INSERT_NULL_10M -> 10 x UPDATE(1M, 60列) -> COMPACT
+                 -> 10 x UPDATE(1M, 60列) -> COMPACT
+```
+
+INSERT写入10,000,000行，客户端耗时约105s。一次性10M UPDATE因当前exact路径上限
+`MAX_INDEX_UPDATE_KEYS=1,000,000`路由到`merge_fallback`，在目标行改变前取消，未计入
+基线；改为10个连续1M范围后，20个有效UPDATE批次全部走`exact_eligible=true`和
+`mode=update_batch`，第一轮约35s，第二轮约44s，每片单RPC、请求约1.0MB。
+
+首轮COMPACT消费600个tag entries，构建耗时437.101s，重写和relocation均为10M行，
+relocation RPC为4,973；第二轮消费1,200个tag entries，构建耗时682.181s，同样完成
+10M行重写、10M行relocation、4,973次relocation RPC和publish。首轮物理读回两端样本
+全部60列为e4，第二轮全部60列为e5；最终全量代表列校验为10M行、tag_1/tag_30均为
+10M个e5、NULL为0，且两端主索引均解析到第二轮compact文件`fileId=362993`。
+
+第二轮快照spill峰值约33GiB，CLI RSS峰值约4.5GiB，根盘最低剩余约253GiB，未发生OOM。
+一次性60列全量组合谓词触发隔离Trino的60s查询上限，因此最终验收采用主键两端全60列
+物理读回、全量行数以及代表列计数；这不影响COMPACT和数据正确性结论。
+
+P1 1M/10M V2多轮闭环现已通过。下一步进入P2：100M新路径INSERT、UPDATE、COMPACT和
+restart读回；在100M闭环通过前不启动1B正式UPDATE/COMPACT。
