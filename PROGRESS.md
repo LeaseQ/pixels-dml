@@ -2149,3 +2149,10 @@ publish、物理读回或验收，也不包含本地三个未提交源码文件�
 读回或验收。CLI PID 3625135与Retina PID 3505978均仍活跃，CPU约70.5%/141%，RSS
 约36.0/25.2GiB；根盘可用约292GiB。该检查点不代表COMPACT完成，也不包含本地三个
 未提交源码文件。
+
+**2026-12-30 10:19 UTC streamspill3阶段切换：** 修正版CLI PID 3698949与Retina
+PID 3698155均仍活跃；第1个标签列已完成并清理，服务端已切换到第2列，当前
+`column-2`原始spill约75MiB。CLI entries spill约548MiB、keys spill约1.20GiB，
+CLI Java堆实际使用约21.3GiB，未见OOM或Full GC抖动；根盘可用约312GiB。CLI仍在
+受控的spill键序号路径，尚未进入COMPACT完成、publish、物理读回或验收；该检查点
+不包含本地三个未提交源码文件。
