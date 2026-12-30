@@ -2051,3 +2051,10 @@ publish、物理读回或验收，也不包含本地三个未提交源码文件�
 Retina PID 3505978均仍活跃，CPU约70.4%/141%，RSS约36.0/25.2GiB，`compact/`仍为
 0个文件，根盘可用约293GiB。该阶段仅证明标签列处理继续推进，不代表COMPACT完成、
 publish、物理读回或验收，也不包含本地三个未提交源码文件。
+
+**2026-12-30 08:54 UTC正式COMPACT阶段切换：** 第59列临时spill已清理，输出目录
+`v-0-ordered`已出现约5.3GiB的非零物理输出文件，说明已进入物理输出阶段；但CLI
+主线程仍在`prepareTagIndexSnapshot`的tag快照汇总路径，任务尚未完成publish、物理
+读回或验收。CLI PID 3625135与Retina PID 3505978均仍活跃，CPU约70.5%/141%，RSS
+约36.0/25.2GiB；根盘可用约292GiB。该检查点不代表COMPACT完成，也不包含本地三个
+未提交源码文件。
