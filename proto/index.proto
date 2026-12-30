@@ -357,6 +357,40 @@ message SharedTagIndexUpdate {
   bool primaryKeysAreUnique = 4;
 }
 
+// A row set is persisted once per UPDATE batch and referenced by all changed
+// columns.  The payload is an encoding of stable rowIds, never a physical
+// rowLocation (which may change after COMPACT).
+enum RowSetEncoding {
+  ROW_SET_ENCODING_UNSPECIFIED = 0;
+  ROW_SET_ENCODING_INTERVAL = 1;
+  ROW_SET_ENCODING_BITMAP = 2;
+  ROW_SET_ENCODING_DELTA_VARINT = 3;
+  ROW_SET_ENCODING_CHUNKED = 4;
+}
+
+message RowSet {
+  uint64 rowSetId = 1;
+  RowSetEncoding encoding = 2;
+  uint64 rowIdStart = 3;
+  uint64 rowCount = 4;
+  bytes payload = 5;
+  uint32 checksumCrc32 = 6;
+}
+
+message UpdateBatchValue {
+  string columnName = 1;
+  bytes tag = 2;
+}
+
+message UpdateBatch {
+  uint64 tableId = 1;
+  uint64 indexId = 2;
+  uint64 batchId = 3;
+  int64 transactionTimestamp = 4;
+  RowSet rowSet = 5;
+  repeated UpdateBatchValue values = 6;
+}
+
 message AppendSharedTagIndexEntriesRequest {
   uint64 tableId = 1;
   uint64 indexId = 2;
