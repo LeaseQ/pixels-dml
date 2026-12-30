@@ -1784,6 +1784,13 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 10:03 UTC streamspill3服务端首列检查点：** 新jar重跑仍保持CLI堆约
+45MiB；隔离Retina正在为tag流处理第0列，当前run的临时目录
+`/tmp/pixels-tag-latest-17226996995241304484`中`column-0`约1.0GiB、
+`column-0-selected`约642MiB。CLI尚未收到完整首列流，尚未进入后续主键解析、compact
+输出、publish、物理读回或验收；该阶段证明服务端流已实际推进，不是空等。不包含本地
+三个未提交源码文件。
+
 **2026-12-30 10:01 UTC streamspill3重跑检查点：** 旧jar OOM后，使用新构建的
 `streamspill3-20261230.jar`重新启动；CLI PID 3698949堆约45MiB，未再构造旧版全量
 嵌套Map。隔离Retina PID 3698155已重启并完成checkpoint恢复，当前服务端在
