@@ -1784,6 +1784,12 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 10:23 UTC streamspill3阶段切换：** 第2个标签列原始spill已达到约
+1.0GiB并开始生成`column-2-selected`，selected临时目录当前约196MiB。修正版CLI
+PID 3698949与Retina PID 3698155仍活跃，CLI堆实际使用约24.5GiB，根盘可用约311GiB，
+未见OOM；任务仍未完成COMPACT、publish、物理读回或验收，也不包含本地三个未提交源码
+文件。
+
 **2026-12-30 10:10 UTC streamspill3列推进检查点：** Retina已完成第0列临时spill并
 清理，当前切换到`column-1`，raw spill约1.1GiB；CLI entries/key spill约201MiB/
 604MiB，heap约12.5GiB，仍在有界`keyOrdinals`路径。修复版未出现旧版全量Map导致的
