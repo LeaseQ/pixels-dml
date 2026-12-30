@@ -2175,6 +2175,12 @@ CLI Java堆实际使用约21.3GiB，未见OOM或Full GC抖动；根盘可用约3
 受控的spill键序号路径，尚未进入COMPACT完成、publish、物理读回或验收；该检查点
 不包含本地三个未提交源码文件。
 
+**2026-12-30 10:50 UTC streamspill3阶段切换：** 第4个标签列原始spill已完成并开始
+生成`column-4-selected`，selected临时目录当前约142MiB。修正版CLI PID 3698949与
+Retina PID 3698155仍活跃，entries spill约1.59GiB，CLI堆实际使用约31.7GiB，根盘
+可用约310GiB；未见OOM。任务仍未完成COMPACT、publish、物理读回或验收，也不包含
+本地三个未提交源码文件。
+
 **2026-12-30 10:37 UTC streamspill3阶段切换：** 第3个标签列原始spill已完成并开始
 生成`column-3-selected`，selected临时目录当前约133MiB。修正版CLI PID 3698949与
 Retina PID 3698155仍活跃，entries spill约1.16GiB，CLI堆实际使用约26.4GiB，根盘
