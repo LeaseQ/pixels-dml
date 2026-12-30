@@ -2460,3 +2460,10 @@ GC.class_histogram`显示约99,938,477个`HashMap.TreeNode`（约9.59GiB）、10
 spill并未使主键去重表有界。该事实不改变当前100M任务的继续运行，但构成后续1B实验的明确
 容量风险；未见OOM，未中断任务，也不包含本地三个未提交源码文件。
 
+**2026-12-30 17:57 UTC按修订方案主动终止旧streamspill3：** 远端修订计划提交
+`116a2b7f`已将优先级改为100M INSERT/UPDATE吞吐与共享`UpdateBatch + rowSet`，明确不再
+等待旧streamspill3作为优化前置门禁。现场旧CLI PID 3698949与隔离Retina PID 3698155
+在第37个标签列阶段被优雅终止；未产生最终compact文件、metadata publish或读回结果，
+该运行记为中止的工程尝试，不计入100M COMPACT成功基线。原表、RocksDB、spill目录和
+日志均保留，未删除数据，也不包含本地三个未提交源码文件。
+
