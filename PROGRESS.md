@@ -2403,3 +2403,9 @@ publish、物理读回或验收，也不包含本地三个未提交源码文件�
 可用约301GiB；未见OOM。任务仍未完成COMPACT、publish、物理读回或验收，也不包含本地
 三个未提交源码文件。
 
+**2026-12-30 15:57 UTC streamspill3阶段切换：** 第27个标签列selected已完成并清理，
+服务端已切换到第28列原始spill阶段，当前`column-28`约60MiB。修正版CLI PID 3698949
+与Retina PID 3698155仍活跃，entries spill约10.20GiB，CLI堆实际使用约28.3GiB，根盘
+可用约302GiB；未见OOM。任务仍未完成COMPACT、publish、物理读回或验收，也不包含本地
+三个未提交源码文件。
+
