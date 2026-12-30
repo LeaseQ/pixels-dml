@@ -2467,3 +2467,11 @@ spill并未使主键去重表有界。该事实不改变当前100M任务的继�
 该运行记为中止的工程尝试，不计入100M COMPACT成功基线。原表、RocksDB、spill目录和
 日志均保留，未删除数据，也不包含本地三个未提交源码文件。
 
+**2026-12-30 18:38 UTC按新计划完成V2 COMPACT接入：** 在既有`UpdateBatch + rowSet`
+协议和IndexServer持久化基础上，新增`ResolveRowLocations` RPC，COMPACT现在优先流式
+读取V2 UPDATE batch，按最多16,384个rowId解析当前位置并写入已有磁盘spill，不再构建
+全局`keyOrdinals`主键表；远端不支持新RPC或尚无V2 batch时回退旧tag快照路径。新增V2
+快照单测实际执行4/4通过；远端`pixels-common`、`pixels-cli`、`pixels-daemon`编译均
+成功。代码提交`99355847`已推送。该阶段仍是工程闭环验证，不代表已完成1M/10M/100M
+实测或1B基线，也不包含本地三个未提交源码文件。
+
