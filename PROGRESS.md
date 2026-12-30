@@ -2080,6 +2080,12 @@ bytes增至2,128,609,280再增至2,157,969,408 bytes（约2.16GB），`keys`仍�
 `compact/`仍无输出。该增长表明标签流仍在继续处理，不代表COMPACT完成、读回或验收，也
 不包含本地三个未提交源码文件。
 
+**2026-12-30 12:46 UTC streamspill3阶段切换：** 第13个标签列原始spill已完成并开始
+生成`column-13-selected`，selected临时目录当前约173MiB。修正版CLI PID 3698949与
+Retina PID 3698155仍活跃，entries spill约5.17GiB，CLI堆实际使用约20.3GiB，根盘
+可用约307GiB；未见OOM。任务仍未完成COMPACT、publish、物理读回或验收，也不包含
+本地三个未提交源码文件。
+
 **2026-12-30 12:42 UTC streamspill3阶段切换：** 第12个标签列已完成并清理，服务端
 已切换到第13列，当前`column-13`原始spill约166MiB。修正版CLI PID 3698949与Retina
 PID 3698155仍活跃，entries spill约4.96GiB，CLI堆实际使用约25.0GiB，根盘可用约308GiB；
