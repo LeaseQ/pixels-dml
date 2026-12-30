@@ -2015,3 +2015,9 @@ CPU约69.8%，Retina PID 3505978仍活跃；`entries` spill已增至17,201,889,2
 RSS约25.2GiB。只读线程栈仍显示`prepareTagIndexSnapshot`/`HashMap`标签索引快照路径，
 两端连接正常，`compact/`仍为0个文件；根盘可用约293GiB。该阶段不代表COMPACT完成、
 publish、物理读回或验收，也不包含本地三个未提交源码文件。
+
+**2026-12-30 07:36 UTC正式COMPACT阶段切换：** `column-53`已完成并清理，任务已
+切换到第54列`add`阶段；当前`column-54`原始临时目录约994MiB。CLI PID 3625135与
+Retina PID 3505978均仍活跃，CPU约70.4%/141%，RSS约36.0/25.2GiB，`compact/`仍为
+0个文件，根盘可用约293GiB。该阶段仅证明标签列处理继续推进，不代表COMPACT完成、
+publish、物理读回或验收，也不包含本地三个未提交源码文件。
