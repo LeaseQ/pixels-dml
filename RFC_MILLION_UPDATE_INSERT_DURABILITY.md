@@ -8832,6 +8832,38 @@ and finish tail rather than this hint.
 Before this documentation edit, the fetched remote `PROGRESS.md` blob was
 `e60dba0c735c475490b5b432d94c213fbe2a715a`.
 
+### 100M formal COMPACT attempt and stale-jar OOM (2026-12-30)
+
+The formal `insert_then_update_100m_formal_20261228` COMPACT attempt reached
+the full 100M primary-key resolution pass: 6,104 batches of 16,384 keys
+(100,007,936 resolved keys).  It then consumed the streamed tag-entry spill,
+but the run eventually failed with:
+
+```text
+java.lang.OutOfMemoryError: Java heap space
+at java.util.LinkedHashMap.newNode(LinkedHashMap.java:281)
+at java.util.HashMap.putVal(HashMap.java:638)
+at java.util.HashMap.putIfAbsent(HashMap.java:1153)
+at io.pixelsdb.pixels.cli.executor.PixelsTagCompactor.prepareTagIndexSnapshot(PixelsTagCompactor.java:645)
+```
+
+The failure was traced to the runtime artifact, not disk capacity.  The
+runtime `full-streamspill2-20261225.jar` still reconstructed all spilled tag
+updates into the nested in-memory map
+`Map<Long,Map<Integer,Map<Integer,Map<String,byte[]>>>>`, while the current
+source already contains `TagUpdateSpill`, which partitions updates on disk.
+The process reached the measured `-Xmx160G` limit and spent about 261 seconds
+in Full GC before exiting; no current COMPACT output or physical readback was
+published, so this attempt is invalid as a completed baseline.
+
+The current source was packaged successfully with Maven's `pixels-cli` module
+only (the full reactor is blocked by unrelated stale `@Override` methods in
+`pixels-index-main-sqlite`).  The corrected artifact is
+`pixels-cli-0.2.0-SNAPSHOT-full-streamspill3-20261230.jar`, SHA-256
+`9bbd6eca193e3cef7d519ce10d786318824dbf4da1acdce183e428adb3860d91`.
+The rerun script is
+`experiments/2026-12-pixels-tagging/scripts/compact_update_100m_formal_20261230_streamspill3_xmx160g.sh`.
+
 ## Recovery lifecycle correction and 1M durability probe (2026-12-25)
 
 The post-restart 100M incident exposed a recovery safety issue independent of

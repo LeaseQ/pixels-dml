@@ -1784,6 +1784,17 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 09:42 UTC OOM根因与修复构建检查点：** 旧运行jar
+`pixels-cli-0.2.0-SNAPSHOT-full-streamspill2-20261225.jar`在
+`prepareTagIndexSnapshot`中仍把全部spill记录重建到全量嵌套Map，OOM栈为
+`LinkedHashMap.putIfAbsent`。本地/远端源树已包含`TagUpdateSpill`磁盘分区修复；仅编译
+`pixels-cli`成功，生成新jar SHA-256为
+`9bbd6eca193e3cef7d519ce10d786318824dbf4da1acdce183e428adb3860d91`，并部署为
+`pixels-cli-0.2.0-SNAPSHOT-full-streamspill3-20261230.jar`，字节码确认包含
+`TagUpdateSpill.append`。本次OOM临时文件已由失败路径清理；尚未用新jar重跑，原实验不
+代表完成。对应重跑脚本为
+`experiments/2026-12-pixels-tagging/scripts/compact_update_100m_formal_20261230_streamspill3_xmx160g.sh`。
+
 **2026-12-30 09:36 UTC GC抖动检查点：** CLI仍存活，但堆已达到约
 `167,726,282/167,772,160 KiB`（约160GiB上限），累计Full GC 19次、GC时间约261秒；
 本轮tag-entry spill读取偏移仅约8.97GiB，未出现当前任务的新compact输出或OOM日志。
