@@ -1784,6 +1784,13 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 09:21 UTC tag-entry spill消费检查点：** 主键解析批次已稳定达到6104
+批（约100,007,936 keys），随后进入本轮tag-entry spill消费阶段。当前打开的本轮
+`/tmp/pixels-tag-entries-4473413225708019143.bin`约24.0GiB，读取偏移约4.82GiB；
+CLI堆使用约108GiB、RSS约104GiB，G1并发回收中且Full GC=0，根盘可用约292GiB。
+任务仍未生成可确认的新compact输出，也未publish、物理读回或验收；该检查点不包含
+本地三个未提交源码文件。
+
 **2026-12-30 09:06 UTC主键解析进度检查点：** 自08:45起的实时日志计数增至4120个
 成功`PIXELS_PRIMARY_RESOLVE_METRIC`批次，按每批16384 keys计约6750万次解析，且
 批次持续返回`resolved=16384`。该计数是当前阶段的日志下界，不将其直接等同于全表
