@@ -365,6 +365,16 @@ thread was in `RocksIterator.next` -> `LatestTagColumnSpill.emitLatest` ->
 `finish`, still scanning the current batch rather than exiting. This is not
 COMPACT completion, readback, or acceptance.
 
+At 2026-12-30 05:20 UTC, SSH access recovered and the authoritative state
+showed that the original CLI process (PID 3625135) was still active after
+about 9 hours 32 minutes at about 69.8% CPU. The `entries` spill had grown to
+`17,201,889,246 bytes` (about 17.2 GB), while `keys` remained
+`1,199,566,372 bytes`; `FGC=0`, about 297 GiB remained free, and no compact
+output existed. The CLI main thread was waiting on the gRPC response queue,
+while Retina remained in `RocksIterator.value` -> `LatestTagColumnSpill.emitLatest`
+-> `finish`. This confirms progress during the SSH outage, but is not COMPACT
+completion, readback, or acceptance.
+
 At 2026-12-29 20:56 UTC, thread inspection localized the active bottleneck:
 the CLI main thread was RUNNABLE in
 `HashMap$TreeNode.find` -> `PixelsTagCompactor.prepareTagIndexSnapshot:522`,

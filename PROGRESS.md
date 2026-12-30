@@ -1995,6 +1995,14 @@ bytes增至2,128,609,280再增至2,157,969,408 bytes（约2.16GB），`keys`仍�
 `RocksIterator.next`→`LatestTagColumnSpill.emitLatest`→`finish`，仍在扫描当前批次，
 不是进程退出。本检查点不代表COMPACT完成、读回或验收，也不包含本地三个未提交源码文件。
 
+2026-12-30 05:20 UTC SSH恢复后的真实状态：原CLI PID 3625135仍在运行约9小时32分，
+CPU约69.8%，Retina PID 3505978仍活跃；`entries` spill已增至17,201,889,246 bytes
+（约17.2GB），`keys`仍为1,199,566,372 bytes。`FGC=0`，根盘剩余约297GiB（66%），
+`compact/`仍无输出。CLI主线程在gRPC响应队列等待，Retina在
+`RocksIterator.value`→`LatestTagColumnSpill.emitLatest`→`finish`继续处理标签流。
+这证明网络中断期间任务仍在推进；本检查点不代表COMPACT完成、读回或验收，也不包含本地
+三个未提交源码文件。
+
 2026-12-29 21:13 UTC三次、间隔30秒监视确认`entries`持续增长：
 2,315,255,808→2,345,664,512→2,378,170,368 bytes（约2.38GB），`keys`保持
 1,199,566,372 bytes。CLI CPU约86.2%，CLI/Retina均活跃，`FGC=0`，根盘剩余约311GiB，
