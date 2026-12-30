@@ -2451,3 +2451,12 @@ selected生成阶段，`column-34-selected`约163MiB，原始`column-34`仍保�
 3698155仍活跃，entries spill约12.67GiB，CLI堆实际使用约25.0GiB，根盘可用约299GiB；
 未见OOM。任务仍未完成COMPACT、publish、物理读回或验收，也不包含本地三个未提交源码文件。
 
+**2026-12-30 17:27 UTC streamspill3实现核查：** 当前100M任务的CLI主线程仍位于
+`PixelsTagCompactor.prepareTagIndexSnapshot`第859行`keyOrdinals.get`，selected目录
+在17:25后暂未继续增长，但线程仍为RUNNABLE。对CLI PID 3698949执行`jcmd
+GC.class_histogram`显示约99,938,477个`HashMap.TreeNode`（约9.59GiB）、100,000,013个
+`HeapByteBuffer`（约6.40GiB）、100,169,119个字节数组（约2.41GiB）和100,000,168个
+`Integer`（约1.60GiB），说明当前实现仍将约1亿个主键保存在全量`keyOrdinals`中；entries
+spill并未使主键去重表有界。该事实不改变当前100M任务的继续运行，但构成后续1B实验的明确
+容量风险；未见OOM，未中断任务，也不包含本地三个未提交源码文件。
+
