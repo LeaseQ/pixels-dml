@@ -2008,3 +2008,10 @@ CPU约69.8%，Retina PID 3505978仍活跃；`entries` spill已增至17,201,889,2
 1,199,566,372 bytes。CLI CPU约86.2%，CLI/Retina均活跃，`FGC=0`，根盘剩余约311GiB，
 `compact/`仍无输出。标签流继续推进；本检查点不代表COMPACT完成、读回或验收，也不包含
 本地三个未提交源码文件。
+
+**2026-12-30 07:33 UTC正式COMPACT检查点：** 第53列已完成原始spill，当前在
+`column-53-selected`的`emitSelected`阶段，selected临时目录约721MiB；CLI PID
+3625135仍活跃，CPU约70.1%、RSS约36.0GiB，Retina PID 3505978仍活跃，CPU约141%、
+RSS约25.2GiB。只读线程栈仍显示`prepareTagIndexSnapshot`/`HashMap`标签索引快照路径，
+两端连接正常，`compact/`仍为0个文件；根盘可用约293GiB。该阶段不代表COMPACT完成、
+publish、物理读回或验收，也不包含本地三个未提交源码文件。
