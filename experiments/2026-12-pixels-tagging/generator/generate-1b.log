@@ -1,0 +1,2 @@
+rows=1000000000 parts=128 threads=16 output=/home/pixels/projects/pixels-benchmark/68col-generator/data-1b
+DONE rows=1000000000
