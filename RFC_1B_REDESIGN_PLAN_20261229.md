@@ -1,6 +1,6 @@
 # RFC: 1B 标签更新与增量 COMPACT 重设计（2026-12-29）
 
-Status: proposed；尚未启动 1B 新测试  
+Status: superseded by `RFC_NEXT_EXPERIMENT_PLAN_20261230.md`；保留为 2026-12-29 历史草案
 Branch: `codex/million-update-validation`  
 Scope: 68 列宽表、1,000,000,000 行、30 组标签（60 个物理标签列）的 UPDATE 与
 COMPACT 路径

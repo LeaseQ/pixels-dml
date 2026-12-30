@@ -5,12 +5,12 @@
 依据fetch后的提交、源码及实验RFC核对，未独立复跑或连接部署环境。下文保留的
 “现场”“本轮”等历史补记属于原执行端记录，不能理解为本次核对重新验收。
 
-**2026-12-30 后续实验方案入口：** 本轮与会议和用户对齐后的方案已记录在
-`RFC_NEXT_EXPERIMENT_PLAN_20261230.md`。该方案以当前 `streamspill3` 100M COMPACT
-仍在运行且尚未验收为前提，冻结“100M 闭环 -> 100M 有界内存原型 -> 1B 容量门禁”
-的顺序，并明确稳定 rowId 与物理 rowLocation 的边界、多 LSM/CF 的待验证拆分方式、
-异步倒排的条件范围、负载矩阵、分阶段吞吐口径和仍需确认的决策。它补充
-`RFC_1B_REDESIGN_PLAN_20261229.md`，不把当前中间检查点当作最终基线。
+**2026-12-31 后续实验方案入口（修订）：** `RFC_NEXT_EXPERIMENT_PLAN_20261230.md`
+已按对齐后的优先级原地改写，主线收敛为“100M INSERT/UPDATE 吞吐 ->
+TagIndex 共享 `UpdateBatch + rowSet` -> UPDATE 时准备 COMPACT 输入 ->
+100M 新路径闭环 -> 1B 容量门禁”。旧 `streamspill3` 不再作为优化前置门禁；
+若其被主动终止，只记为中止的工程尝试，不作为 100M COMPACT 成功基线。
+1B 不再是当前设计起点，也不把多 LSM/CF、异步倒排和跨节点分布式作为当前主线。
 
 **2026-12-28 100M正式UPDATE/COMPACT现场补记（进行中）：** 新建独立目标表
 `insert_then_update_100m_formal_20261228`，从`insert_null_100m_recovered_20261225`
