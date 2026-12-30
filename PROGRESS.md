@@ -2348,3 +2348,9 @@ Retina PID 3698155仍活跃，entries spill约1.59GiB，CLI堆实际使用约31.
 Retina PID 3698155仍活跃，entries spill约1.16GiB，CLI堆实际使用约26.4GiB，根盘
 可用约310GiB；未见OOM。任务仍未完成COMPACT、publish、物理读回或验收，也不包含
 本地三个未提交源码文件。
+**2026-12-30 14:01 UTC streamspill3阶段切换：** 第18个标签列selected已完成，服务端
+已切换到第19列原始spill阶段，当前`column-19`约358MiB。修正版CLI PID 3698949与
+Retina PID 3698155仍活跃，entries spill约6.86GiB，CLI堆实际使用约25.7GiB，根盘可用
+约305GiB；未见OOM。任务仍未完成COMPACT、publish、物理读回或验收，也不包含本地三个
+未提交源码文件。
+
