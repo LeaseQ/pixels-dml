@@ -1784,6 +1784,12 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 09:27 UTC内存压力检查点：** tag-entry spill读取偏移推进到约7.01GiB；
+CLI堆曾达到约160.8GiB（接近`-Xmx160G`），随后由G1自行回收到约141.0GiB，进程
+未中断、无OOM或Full GC退出，说明该压力是实测的短时对象峰值而非立即不可恢复的
+物理内存耗尽。任务仍在消费spill，尚未生成可确认的新compact输出、publish、物理
+读回或验收；根盘可用约292GiB。不包含本地三个未提交源码文件。
+
 **2026-12-30 09:21 UTC tag-entry spill消费检查点：** 主键解析批次已稳定达到6104
 批（约100,007,936 keys），随后进入本轮tag-entry spill消费阶段。当前打开的本轮
 `/tmp/pixels-tag-entries-4473413225708019143.bin`约24.0GiB，读取偏移约4.82GiB；
