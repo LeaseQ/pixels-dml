@@ -1784,6 +1784,12 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 10:10 UTC streamspill3列推进检查点：** Retina已完成第0列临时spill并
+清理，当前切换到`column-1`，raw spill约1.1GiB；CLI entries/key spill约201MiB/
+604MiB，heap约12.5GiB，仍在有界`keyOrdinals`路径。修复版未出现旧版全量Map导致的
+堆暴涨；tag流仍未全部结束，尚未完成主键解析、compact输出、publish、物理读回或
+验收。不包含本地三个未提交源码文件。
+
 **2026-12-30 10:08 UTC streamspill3低内存推进检查点：** 新jar CLI PID 3698949仍在
 流式构建`keyOrdinals`，本轮entries/key spill约151MiB/453MiB并持续增长；CLI堆约
 9.8GiB、RSS约13.4GiB，远低于旧jar的160GiB上限。Retina PID 3698155仍在第0列
