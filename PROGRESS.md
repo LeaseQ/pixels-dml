@@ -1784,6 +1784,14 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 10:01 UTC streamspill3重跑检查点：** 旧jar OOM后，使用新构建的
+`streamspill3-20261230.jar`重新启动；CLI PID 3698949堆约45MiB，未再构造旧版全量
+嵌套Map。隔离Retina PID 3698155已重启并完成checkpoint恢复，当前服务端在
+`LatestTagColumnSpill.emitLatest`中迭代/写入RocksDB以准备第一列tag流，CLI主线程等待
+流响应；本轮spill文件尚未有数据，尚未生成compact输出或publish。该阶段说明修复版
+已避开旧OOM路径，但尚未完成COMPACT/读回/验收；共享8090未触碰。不包含本地三个未
+提交源码文件。
+
 **2026-12-30 09:42 UTC OOM根因与修复构建检查点：** 旧运行jar
 `pixels-cli-0.2.0-SNAPSHOT-full-streamspill2-20261225.jar`在
 `prepareTagIndexSnapshot`中仍把全部spill记录重建到全量嵌套Map，OOM栈为
