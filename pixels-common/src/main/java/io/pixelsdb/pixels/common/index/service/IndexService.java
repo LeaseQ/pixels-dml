@@ -81,6 +81,28 @@ public interface IndexService
                 "appendSharedTagIndexEntries is not supported by this IndexService scheme");
     }
 
+    /** Persist shared UPDATE batches without expanding one row set per column. */
+    default void appendUpdateBatches(long tableId, long indexId,
+            List<IndexProto.UpdateBatch> batches) throws IndexException
+    {
+        throw new UnsupportedOperationException(
+                "appendUpdateBatches is not supported by this IndexService scheme");
+    }
+
+    @FunctionalInterface
+    interface UpdateBatchConsumer
+    {
+        void accept(IndexProto.UpdateBatch batch) throws IndexException;
+    }
+
+    /** Visit persisted shared UPDATE batches without rebuilding a tag snapshot. */
+    default void forEachUpdateBatch(long tableId, long indexId,
+            UpdateBatchConsumer consumer) throws IndexException
+    {
+        throw new UnsupportedOperationException(
+                "forEachUpdateBatch is not supported by this IndexService scheme");
+    }
+
     /** Return the primary keys currently associated with one tag. */
     default List<ByteString> getTagIndexEntries(long tableId, long indexId, ByteString tag)
             throws IndexException

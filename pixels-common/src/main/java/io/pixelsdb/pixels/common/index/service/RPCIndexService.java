@@ -237,6 +237,35 @@ public class RPCIndexService implements IndexService
     }
 
     @Override
+    public void appendUpdateBatches(long tableId, long indexId,
+            List<IndexProto.UpdateBatch> batches) throws IndexException
+    {
+        IndexProto.AppendTagIndexEntriesResponse response = stub.appendUpdateBatches(
+                IndexProto.AppendUpdateBatchesRequest.newBuilder()
+                        .setTableId(tableId)
+                        .setIndexId(indexId)
+                        .addAllBatches(batches)
+                        .build());
+        checkTagIndexResponse(response.getErrorCode(), "append shared update batches");
+    }
+
+    @Override
+    public void forEachUpdateBatch(long tableId, long indexId,
+            UpdateBatchConsumer consumer) throws IndexException
+    {
+        java.util.Objects.requireNonNull(consumer, "consumer is null");
+        Iterator<IndexProto.UpdateBatch> batches = stub.streamUpdateBatches(
+                IndexProto.ListUpdateBatchesRequest.newBuilder()
+                        .setTableId(tableId)
+                        .setIndexId(indexId)
+                        .build());
+        while (batches.hasNext())
+        {
+            consumer.accept(batches.next());
+        }
+    }
+
+    @Override
     public List<ByteString> getTagIndexEntries(long tableId, long indexId, ByteString tag)
             throws IndexException
     {

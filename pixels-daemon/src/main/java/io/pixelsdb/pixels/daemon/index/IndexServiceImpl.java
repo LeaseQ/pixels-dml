@@ -30,6 +30,7 @@ import io.pixelsdb.pixels.index.IndexProto;
 import io.pixelsdb.pixels.index.IndexServiceGrpc;
 import io.pixelsdb.pixels.index.rocksdb.PixelsTagIndex;
 import io.pixelsdb.pixels.index.rocksdb.PixelsTagIndexCodec;
+import io.pixelsdb.pixels.index.rocksdb.PixelsUpdateBatchIndex;
 import io.pixelsdb.pixels.index.rocksdb.RocksDBFactory;
 import io.pixelsdb.pixels.index.rocksdb.TagIndexKeyCodec;
 import org.apache.logging.log4j.LogManager;
@@ -68,6 +69,7 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
                 return thread;
             });
     private final Map<TagIndexKey, PixelsTagIndex> tagIndexes = new HashMap<>();
+    private final Map<TagIndexKey, PixelsUpdateBatchIndex> updateBatchIndexes = new HashMap<>();
 
     public IndexServiceImpl() { }
 
@@ -100,6 +102,35 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
         }
     }
 
+    private synchronized PixelsUpdateBatchIndex getUpdateBatchIndex(long tableId, long indexId)
+            throws RocksDBException, SinglePointIndexException
+    {
+        TagIndexKey key = new TagIndexKey(tableId, indexId);
+        PixelsUpdateBatchIndex updateBatchIndex = updateBatchIndexes.get(key);
+        if (updateBatchIndex == null)
+        {
+            updateBatchIndex = new PixelsUpdateBatchIndex(tableId, indexId);
+            updateBatchIndexes.put(key, updateBatchIndex);
+        }
+        return updateBatchIndex;
+    }
+
+    private synchronized void closeUpdateBatchIndex(long tableId, long indexId)
+    {
+        PixelsUpdateBatchIndex updateBatchIndex = updateBatchIndexes.remove(new TagIndexKey(tableId, indexId));
+        if (updateBatchIndex != null)
+        {
+            try
+            {
+                updateBatchIndex.close();
+            }
+            catch (IOException e)
+            {
+                logger.warn("Failed to close update batch index: tableId={}, indexId={}", tableId, indexId, e);
+            }
+        }
+    }
+
     /** Close all long-lived tag-index handles owned by this IndexServer service. */
     public synchronized void close()
     {
@@ -116,6 +147,19 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
             }
         }
         tagIndexes.clear();
+        for (Map.Entry<TagIndexKey, PixelsUpdateBatchIndex> entry : updateBatchIndexes.entrySet())
+        {
+            try
+            {
+                entry.getValue().close();
+            }
+            catch (IOException e)
+            {
+                logger.warn("Failed to close update batch index: tableId={}, indexId={}",
+                        entry.getKey().tableId, entry.getKey().indexId, e);
+            }
+        }
+        updateBatchIndexes.clear();
     }
 
     private static final class TagIndexKey
@@ -961,6 +1005,7 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
                 MainIndexFactory.Instance().closeIndex(tableId, false);
             }
             closeTagIndex(tableId, indexId);
+            closeUpdateBatchIndex(tableId, indexId);
             builder.setErrorCode(ErrorCode.SUCCESS);
         }
         catch (MainIndexException e)
@@ -991,6 +1036,7 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
                 MainIndexFactory.Instance().closeIndex(tableId, true);
             }
             closeTagIndex(tableId, indexId);
+            closeUpdateBatchIndex(tableId, indexId);
             builder.setErrorCode(ErrorCode.SUCCESS);
         }
         catch (MainIndexException e)
@@ -1139,6 +1185,64 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
         }
         responseObserver.onNext(builder.build());
         responseObserver.onCompleted();
+    }
+
+    @Override
+    public void appendUpdateBatches(IndexProto.AppendUpdateBatchesRequest request,
+                                    StreamObserver<IndexProto.AppendTagIndexEntriesResponse> responseObserver)
+    {
+        IndexProto.AppendTagIndexEntriesResponse.Builder builder =
+                IndexProto.AppendTagIndexEntriesResponse.newBuilder();
+        long start = System.nanoTime();
+        try
+        {
+            PixelsUpdateBatchIndex updateBatchIndex =
+                    getUpdateBatchIndex(request.getTableId(), request.getIndexId());
+            updateBatchIndex.appendBatch(request.getBatchesList());
+            builder.setErrorCode(ErrorCode.SUCCESS);
+        }
+        catch (RocksDBException | SinglePointIndexException e)
+        {
+            logger.error("Failed to append shared update batches", e);
+            builder.setErrorCode(ErrorCode.INDEX_PUT_SINGLE_POINT_INDEX_FAIL);
+        }
+        catch (RuntimeException e)
+        {
+            logger.error("Invalid shared update batch request", e);
+            builder.setErrorCode(ErrorCode.INDEX_PUT_SINGLE_POINT_INDEX_FAIL);
+        }
+        finally
+        {
+            logger.info("[PIXELS_UPDATE_BATCH_METRIC] tableId={}, indexId={}, batches={}, " +
+                            "requestBytes={}, serviceMs={}", request.getTableId(), request.getIndexId(),
+                    request.getBatchesCount(), request.getSerializedSize(),
+                    (System.nanoTime() - start) / 1_000_000.0);
+        }
+        responseObserver.onNext(builder.build());
+        responseObserver.onCompleted();
+    }
+
+    @Override
+    public void streamUpdateBatches(IndexProto.ListUpdateBatchesRequest request,
+                                    StreamObserver<IndexProto.UpdateBatch> responseObserver)
+    {
+        try
+        {
+            PixelsUpdateBatchIndex updateBatchIndex =
+                    getUpdateBatchIndex(request.getTableId(), request.getIndexId());
+            updateBatchIndex.forEach(responseObserver::onNext);
+            responseObserver.onCompleted();
+        }
+        catch (RocksDBException | SinglePointIndexException e)
+        {
+            logger.error("Failed to stream shared update batches", e);
+            responseObserver.onError(e);
+        }
+        catch (RuntimeException e)
+        {
+            logger.error("Invalid persisted shared update batch", e);
+            responseObserver.onError(e);
+        }
     }
 
     @Override

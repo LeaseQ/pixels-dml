@@ -64,6 +64,13 @@ service IndexService {
   // exact UPDATE path to avoid serializing the same million-row key list once
   // per updated column.
   rpc AppendSharedTagIndexEntries (AppendSharedTagIndexEntriesRequest) returns (AppendTagIndexEntriesResponse);
+  // Persist one shared row set plus its changed column values. This is the V2
+  // UPDATE contract; unlike the legacy tag index path, the row set is stored
+  // once for the whole UPDATE batch.
+  rpc AppendUpdateBatches (AppendUpdateBatchesRequest) returns (AppendTagIndexEntriesResponse);
+  // Stream persisted V2 UPDATE batches for COMPACT without rebuilding a global
+  // tag-to-primary-key snapshot.
+  rpc StreamUpdateBatches (ListUpdateBatchesRequest) returns (stream UpdateBatch);
   // Remove tag-index versions older than a transaction low watermark.
   rpc CompactTagIndex (CompactTagIndexRequest) returns (CompactTagIndexResponse);
   rpc GetTagIndexEntries (GetTagIndexEntriesRequest) returns (GetTagIndexEntriesResponse);
@@ -389,6 +396,17 @@ message UpdateBatch {
   int64 transactionTimestamp = 4;
   RowSet rowSet = 5;
   repeated UpdateBatchValue values = 6;
+}
+
+message AppendUpdateBatchesRequest {
+  uint64 tableId = 1;
+  uint64 indexId = 2;
+  repeated UpdateBatch batches = 3;
+}
+
+message ListUpdateBatchesRequest {
+  uint64 tableId = 1;
+  uint64 indexId = 2;
 }
 
 message AppendSharedTagIndexEntriesRequest {
