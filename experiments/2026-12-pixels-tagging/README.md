@@ -14,6 +14,7 @@
 - `sql/scratch_lease_retest2_insert.sql`
 - `scripts/base-null-1b-formal-20261226-runner.sh`
 - `scripts/e2e_after_base_insert.sh`（本地交接副本；远端未找到同名独立文件）
+- `generator/`：生成 68 列 CSV 的 Java 源码、README 和 1B 生成日志
 
 正式 1B tagged runner 已经在仓库的 [`scripts/run_tagged_1b_formal_20261227.sh`](../../scripts/run_tagged_1b_formal_20261227.sh) 和 [`scripts/run_tagged_1b_formal_chunked_20261227.sh`](../../scripts/run_tagged_1b_formal_chunked_20261227.sh) 中，因此不重复拷贝。
 
