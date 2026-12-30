@@ -1784,6 +1784,13 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 10:08 UTC streamspill3低内存推进检查点：** 新jar CLI PID 3698949仍在
+流式构建`keyOrdinals`，本轮entries/key spill约151MiB/453MiB并持续增长；CLI堆约
+9.8GiB、RSS约13.4GiB，远低于旧jar的160GiB上限。Retina PID 3698155仍在第0列
+`LatestTagColumnSpill.add`的RocksDB写入路径，未出现OOM或Full-GC抖动。任务尚未完成
+tag流、主键解析、compact输出、publish、物理读回或验收；不包含本地三个未提交源码
+文件。
+
 **2026-12-30 10:03 UTC streamspill3服务端首列检查点：** 新jar重跑仍保持CLI堆约
 45MiB；隔离Retina正在为tag流处理第0列，当前run的临时目录
 `/tmp/pixels-tag-latest-17226996995241304484`中`column-0`约1.0GiB、
