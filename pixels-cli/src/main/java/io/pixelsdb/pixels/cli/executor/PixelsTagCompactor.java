@@ -13,6 +13,7 @@ import io.pixelsdb.pixels.common.index.IndexOption;
 import io.pixelsdb.pixels.common.index.MainIndex;
 import io.pixelsdb.pixels.common.index.SinglePointIndex;
 import io.pixelsdb.pixels.common.index.SinglePointIndexFactory;
+import io.pixelsdb.pixels.common.index.UpdateBatchRowSetCodec;
 import io.pixelsdb.pixels.common.index.service.IndexService;
 import io.pixelsdb.pixels.common.metadata.MetadataService;
 import io.pixelsdb.pixels.common.physical.Storage;
@@ -681,6 +682,128 @@ final class PixelsTagCompactor
                 java.util.Collections.emptyMap(), indexService,
                 primaryTableId, primaryIndexId,
                 primaryKeyColumnNames, primaryKeyTypes, metadataService, blockSize, replication);
+    }
+
+    /**
+     * Build the COMPACT update view directly from V2 row-set batches.
+     * Stable row ids are resolved in bounded chunks; no global primary-key
+     * map or key-ordinal array is retained.
+     *
+     * @return a V2 snapshot, or {@code null} when no V2 batch exists.
+     */
+    static TagIndexSnapshot prepareUpdateBatchSnapshot(
+            IndexService indexService,
+            long primaryTableId,
+            long primaryIndexId,
+            List<String> configuredTagColumns)
+            throws IndexException
+    {
+        requireNonNull(indexService, "indexService is null");
+        requireNonNull(configuredTagColumns, "configuredTagColumns is null");
+
+        Set<String> configuredColumns = new HashSet<>();
+        for (String column : configuredTagColumns)
+        {
+            if (column != null && !column.isBlank())
+            {
+                configuredColumns.add(column.toLowerCase(java.util.Locale.ROOT));
+            }
+        }
+
+        TagUpdateSpill updateSpill = null;
+        int[] batchCount = {0};
+        int[] taggedRowCount = {0};
+        int[] tagEntryCount = {0};
+        long[] lastBatchId = {0L};
+        try
+        {
+            updateSpill = TagUpdateSpill.create();
+            TagUpdateSpill spill = updateSpill;
+            indexService.forEachUpdateBatch(primaryTableId, primaryIndexId, batch -> {
+                if (batch.getTableId() != primaryTableId || batch.getIndexId() != primaryIndexId ||
+                        batch.getBatchId() == 0 || batch.getBatchId() <= lastBatchId[0] ||
+                        !batch.hasRowSet())
+                {
+                    throw new IndexException("invalid or out-of-order persisted UpdateBatch");
+                }
+                lastBatchId[0] = batch.getBatchId();
+
+                List<IndexProto.UpdateBatchValue> values = batch.getValuesList().stream()
+                        .filter(value -> !value.getColumnName().isEmpty() &&
+                                (configuredColumns.isEmpty() || configuredColumns.contains(
+                                        value.getColumnName().toLowerCase(java.util.Locale.ROOT))))
+                        .collect(java.util.stream.Collectors.toList());
+                batchCount[0]++;
+                if (values.isEmpty())
+                {
+                    return;
+                }
+
+                List<Long> rowIds = UpdateBatchRowSetCodec.decode(batch.getRowSet());
+                if (rowIds.size() > Integer.MAX_VALUE - taggedRowCount[0] ||
+                        values.size() > Integer.MAX_VALUE - tagEntryCount[0])
+                {
+                    throw new IndexException("UpdateBatch snapshot counters overflow");
+                }
+                taggedRowCount[0] += rowIds.size();
+                tagEntryCount[0] += values.size();
+
+                for (int offset = 0; offset < rowIds.size(); offset += MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC)
+                {
+                    int end = Math.min(rowIds.size(), offset + MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC);
+                    List<Long> rowIdChunk = rowIds.subList(offset, end);
+                    List<IndexProto.RowIdLocation> locations = indexService.resolveRowLocations(
+                            primaryTableId, rowIdChunk);
+                    if (locations.size() != rowIdChunk.size())
+                    {
+                        throw new IndexException("row-location response size does not match UpdateBatch row set");
+                    }
+                    for (int i = 0; i < locations.size(); i++)
+                    {
+                        IndexProto.RowIdLocation location = locations.get(i);
+                        if (location.getRowId() != rowIdChunk.get(i) || !location.hasRowLocation())
+                        {
+                            throw new IndexException("row-location response is not aligned with UpdateBatch row set");
+                        }
+                        IndexProto.RowLocation physical = location.getRowLocation();
+                        for (IndexProto.UpdateBatchValue value : values)
+                        {
+                            try
+                            {
+                                spill.append(physical.getFileId(), physical.getRgId(),
+                                        physical.getRgRowOffset(), value.getColumnName(),
+                                        value.getTag().toByteArray());
+                            }
+                            catch (IOException e)
+                            {
+                                throw new IndexException("failed to spill UpdateBatch tag values", e);
+                            }
+                        }
+                    }
+                }
+            });
+            if (batchCount[0] == 0)
+            {
+                updateSpill.cleanup();
+                return null;
+            }
+            updateSpill.finish();
+            TagIndexSnapshot snapshot = new TagIndexSnapshot(updateSpill,
+                    taggedRowCount[0], tagEntryCount[0], taggedRowCount[0], 0, 0L);
+            updateSpill = null;
+            return snapshot;
+        }
+        catch (IOException e)
+        {
+            throw new IndexException("failed to build UpdateBatch COMPACT snapshot", e);
+        }
+        finally
+        {
+            if (updateSpill != null)
+            {
+                updateSpill.cleanup();
+            }
+        }
     }
 
     static TagIndexSnapshot prepareTagIndexSnapshot(

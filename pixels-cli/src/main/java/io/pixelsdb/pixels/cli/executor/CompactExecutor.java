@@ -46,6 +46,7 @@ import io.pixelsdb.pixels.core.compactor.CompactLayout;
 import io.pixelsdb.pixels.core.compactor.PixelsCompactor;
 import io.pixelsdb.pixels.core.TypeDescription;
 import io.pixelsdb.pixels.index.IndexProto;
+import io.grpc.StatusRuntimeException;
 import net.sourceforge.argparse4j.inf.Namespace;
 
 import java.io.IOException;
@@ -169,8 +170,26 @@ public class CompactExecutor implements CommandExecutor
             primaryIndexId = primaryIndexMetadata.getId();
             indexService = IndexServiceProvider.getService(IndexServiceProvider.ServiceMode.rpc);
             mainIndex = null;
-            tagIndexSnapshot = PixelsTagCompactor.prepareTagIndexSnapshot(
-                    indexService, primaryTableId, primaryIndexId, tagColumnNames);
+            PixelsTagCompactor.TagIndexSnapshot updateBatchSnapshot = null;
+            try
+            {
+                if (Boolean.parseBoolean(System.getProperty("pixels.compact.update-batch.enabled", "true")))
+                {
+                    updateBatchSnapshot = PixelsTagCompactor.prepareUpdateBatchSnapshot(
+                            indexService, primaryTableId, primaryIndexId, tagColumnNames);
+                }
+            }
+            catch (StatusRuntimeException e)
+            {
+                if (e.getStatus().getCode() != io.grpc.Status.Code.UNIMPLEMENTED)
+                {
+                    throw e;
+                }
+                System.out.println("V2 UpdateBatch RPC is unavailable; falling back to legacy tag index snapshot.");
+            }
+            tagIndexSnapshot = updateBatchSnapshot != null ? updateBatchSnapshot :
+                    PixelsTagCompactor.prepareTagIndexSnapshot(
+                            indexService, primaryTableId, primaryIndexId, tagColumnNames);
             hasTagEntries = tagIndexSnapshot.getTagEntryCount() > 0;
             List<Column> tableColumns = metadataService.getColumns(schemaName, tableName, false);
             primaryKeyColumnNames = new ArrayList<>();

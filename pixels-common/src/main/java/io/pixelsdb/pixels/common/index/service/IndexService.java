@@ -186,6 +186,14 @@ public interface IndexService
         return resolvePrimaryEntries(tableId, indexId, keys);
     }
 
+    /** Resolve stable row ids to their current physical locations. */
+    default List<IndexProto.RowIdLocation> resolveRowLocations(long tableId,
+            List<Long> rowIds) throws IndexException
+    {
+        throw new UnsupportedOperationException(
+                "resolveRowLocations is not supported by this IndexService scheme");
+    }
+
     /**
      * Put an index entry into the primary index.
      * @param entry the index entry

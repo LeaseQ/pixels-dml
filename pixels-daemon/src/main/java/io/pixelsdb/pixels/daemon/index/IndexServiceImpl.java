@@ -1488,4 +1488,37 @@ public class IndexServiceImpl extends IndexServiceGrpc.IndexServiceImplBase
             super(cause);
         }
     }
+
+    @Override
+    public void resolveRowLocations(IndexProto.ResolveRowLocationsRequest request,
+                                    StreamObserver<IndexProto.ResolveRowLocationsResponse> responseObserver)
+    {
+        IndexProto.ResolveRowLocationsResponse.Builder builder =
+                IndexProto.ResolveRowLocationsResponse.newBuilder();
+        try
+        {
+            MainIndex mainIndex = MainIndexFactory.Instance().getMainIndex(request.getTableId());
+            List<Long> rowIds = request.getRowIdsList();
+            List<IndexProto.RowLocation> locations = mainIndex.getLocations(rowIds);
+            if (locations.size() != rowIds.size())
+            {
+                throw new MainIndexException("one or more row ids have no main-index location");
+            }
+            for (int i = 0; i < rowIds.size(); i++)
+            {
+                builder.addLocations(IndexProto.RowIdLocation.newBuilder()
+                        .setRowId(rowIds.get(i))
+                        .setRowLocation(locations.get(i))
+                        .build());
+            }
+            builder.setErrorCode(ErrorCode.SUCCESS);
+        }
+        catch (MainIndexException e)
+        {
+            logger.error("Failed to resolve row locations", e);
+            builder.setErrorCode(ErrorCode.INDEX_GET_ROW_ID_FAIL);
+        }
+        responseObserver.onNext(builder.build());
+        responseObserver.onCompleted();
+    }
 }

@@ -80,6 +80,8 @@ service IndexService {
   rpc StreamTagIndexEntries (ListTagIndexEntriesRequest) returns (stream TagIndexEntryChunk);
   // Resolve primary keys together with their row ids and current locations.
   rpc ResolvePrimaryEntries (ResolvePrimaryEntriesRequest) returns (ResolvePrimaryEntriesResponse);
+  // Resolve stable row ids to their current physical locations for V2 COMPACT.
+  rpc ResolveRowLocations (ResolveRowLocationsRequest) returns (ResolveRowLocationsResponse);
 }
 
 message IndexKey {
@@ -407,6 +409,21 @@ message AppendUpdateBatchesRequest {
 message ListUpdateBatchesRequest {
   uint64 tableId = 1;
   uint64 indexId = 2;
+}
+
+message ResolveRowLocationsRequest {
+  uint64 tableId = 1;
+  repeated uint64 rowIds = 2;
+}
+
+message RowIdLocation {
+  uint64 rowId = 1;
+  RowLocation rowLocation = 2;
+}
+
+message ResolveRowLocationsResponse {
+  int32 errorCode = 1;
+  repeated RowIdLocation locations = 2;
 }
 
 message AppendSharedTagIndexEntriesRequest {

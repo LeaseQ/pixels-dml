@@ -7,6 +7,7 @@ package io.pixelsdb.pixels.cli.executor;
 
 import com.google.protobuf.ByteString;
 import io.pixelsdb.pixels.common.index.service.IndexService;
+import io.pixelsdb.pixels.common.index.UpdateBatchRowSetCodec;
 import io.pixelsdb.pixels.common.metadata.MetadataService;
 import io.pixelsdb.pixels.common.physical.Storage;
 import io.pixelsdb.pixels.core.TypeDescription;
@@ -25,6 +26,58 @@ import static org.mockito.Mockito.mock;
 
 class PixelsTagCompactorSnapshotTest
 {
+    @Test
+    void buildsSnapshotFromSharedUpdateBatchesWithoutPrimaryKeyOrdinals() throws Exception
+    {
+        int rowCount = PixelsTagCompactor.MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC + 1;
+        List<Long> rowIds = new ArrayList<>(rowCount);
+        for (long rowId = 0; rowId < rowCount; rowId++)
+        {
+            rowIds.add(10_000L + rowId);
+        }
+        IndexProto.UpdateBatch batch = IndexProto.UpdateBatch.newBuilder()
+                .setTableId(1L)
+                .setIndexId(2L)
+                .setBatchId(7L)
+                .setRowSet(UpdateBatchRowSetCodec.encode(7L, rowIds))
+                .addValues(IndexProto.UpdateBatchValue.newBuilder()
+                        .setColumnName("tag_a")
+                        .setTag(ByteString.copyFromUtf8("vip"))
+                        .build())
+                .build();
+
+        IndexService indexService = mock(IndexService.class);
+        doAnswer(invocation -> {
+            IndexService.UpdateBatchConsumer consumer = invocation.getArgument(2);
+            consumer.accept(batch);
+            return null;
+        }).when(indexService).forEachUpdateBatch(anyLong(), anyLong(), any());
+        List<Integer> requestSizes = new ArrayList<>();
+        doAnswer(invocation -> {
+            List<Long> request = invocation.getArgument(1);
+            requestSizes.add(request.size());
+            return request.stream().map(rowId -> IndexProto.RowIdLocation.newBuilder()
+                    .setRowId(rowId)
+                    .setRowLocation(IndexProto.RowLocation.newBuilder()
+                            .setFileId(100L).setRgId(0).setRgRowOffset(rowId.intValue()))
+                    .build()).collect(Collectors.toList());
+        }).when(indexService).resolveRowLocations(anyLong(), any());
+
+        PixelsTagCompactor.TagIndexSnapshot snapshot = PixelsTagCompactor.prepareUpdateBatchSnapshot(
+                indexService, 1L, 2L, List.of("tag_a"));
+        try
+        {
+            assertEquals(List.of(PixelsTagCompactor.MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC, 1), requestSizes);
+            assertEquals(rowCount, snapshot.getTaggedRowCount());
+            assertEquals(1, snapshot.getTagEntryCount());
+            assertEquals(rowCount, snapshot.getUpdateLocationCount());
+        }
+        finally
+        {
+            snapshot.cleanup();
+        }
+    }
+
     @Test
     void resolvesTagRowsInBoundedBatchesAndProducesOneReusableSnapshot() throws Exception
     {

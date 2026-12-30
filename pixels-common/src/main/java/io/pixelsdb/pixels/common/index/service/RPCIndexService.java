@@ -266,6 +266,19 @@ public class RPCIndexService implements IndexService
     }
 
     @Override
+    public List<IndexProto.RowIdLocation> resolveRowLocations(long tableId,
+            List<Long> rowIds) throws IndexException
+    {
+        IndexProto.ResolveRowLocationsResponse response = stub.resolveRowLocations(
+                IndexProto.ResolveRowLocationsRequest.newBuilder()
+                        .setTableId(tableId)
+                        .addAllRowIds(rowIds)
+                        .build());
+        checkTagIndexResponse(response.getErrorCode(), "resolve row locations");
+        return response.getLocationsList();
+    }
+
+    @Override
     public List<ByteString> getTagIndexEntries(long tableId, long indexId, ByteString tag)
             throws IndexException
     {
