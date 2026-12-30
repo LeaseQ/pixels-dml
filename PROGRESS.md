@@ -1784,6 +1784,13 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 09:02 UTC检查更正：** 复核发现，前述`v-0-ordered`约5.3GiB的非零
+文件时间戳为2026-12-28，不是本轮2026-12-30任务新生成的compact输出。因此，
+08:54与08:58检查点中“已进入物理输出/已有本轮物理输出”的判断不成立；本轮当前
+仍处于`prepareTagIndexSnapshot`的`resolvePrimaryEntries`主键解析阶段，尚未证明
+compact输出、publish、物理读回或验收。Retina仍持续返回`resolved=16384`，说明
+RPC处理正常。该更正不包含本地三个未提交源码文件。
+
 **2026-12-30 08:58 UTC正式COMPACT主键解析检查点：** `v-0-ordered`中的非零物理
 输出仍约5.3GiB；CLI主线程已离开tag快照HashMap汇总，当前在
 `resolvePrimaryEntries` RPC的protobuf解析/等待路径。CLI PID 3625135与Retina PID
