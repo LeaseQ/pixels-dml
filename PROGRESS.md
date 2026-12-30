@@ -2481,3 +2481,24 @@ spill并未使主键去重表有界。该事实不改变当前100M任务的继�
 `6d9c265`已推送；其`PixelsBlockLoader.java`既有本地改动仍未提交。本记录仍不代表
 1M/10M/100M正式性能实验完成。
 
+**2026-12-30 20:08 UTC P1 1M 重叠更新闭环完成：** 按远端计划提交`116a2b7f`，使用
+全新目标表`v2_insert_then_update_1m_20261231d`验证首轮UPDATE -> COMPACT -> 重叠
+UPDATE -> COMPACT。首轮UPDATE为1,000,000行、60列，Trino端耗时约2.535s；首轮
+COMPACT重写1,000,000行、耗时45.16s。首轮物理读回通过，60列均为v4值。
+
+首次重叠UPDATE暴露两个独立问题：一是`SqliteMainIndex.getLocations`在批量resolve
+时先重新装入旧SQLite range，覆盖了内存中的新relocation；二是两个有序UpdateBatch
+对同一物理行同一列同时出现时，`TagUpdateSpill`把后写版本误判为冲突。已分别修复为
+“活动buffer优先”和“按递增batchId后写覆盖前写”。新增重叠批次回归测试，`pixels-cli`
+快照测试5/5通过，SQLite主索引测试26项（1项既有skip）通过。
+
+修复后的第二轮UPDATE返回1,000,000行，直接主索引抽样解析已从旧文件切换到首轮
+COMPACT文件`fileId=362765`；第二轮COMPACT消费120个tag entries、重写1,000,000行，
+耗时70.55s。最终查询：总行数1,000,000，60列全部为v5值的行数1,000,000，残留v4值
+为0。该结果确认1M的多轮V2正确性闭环已完成，但尚不代表10M/100M性能基线完成。
+
+本轮运行时使用隔离daemon jar`v3-main-index-read-fix`和CLI jar`v3-read-lww`；主环境
+PIDs未触碰。旧`streamspill3`仍按前述记录为中止工程尝试，不计入成功基线。本地既有的
+`MainIndexBuffer.java`、`PixelsRecordReaderImpl.java`、`StringColumnWriter.java`三个
+未提交改动仍未纳入本提交。
+

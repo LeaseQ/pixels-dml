@@ -270,13 +270,12 @@ public class SqliteMainIndex implements MainIndex
         {
             for (long rowId : rowIds)
             {
-                // Do not call MainIndexBuffer.lookup() here: on a cache miss it
-                // scans every active file buffer.  COMPACT resolves historical
-                // rows, so that fallback is both unnecessary and quadratic in
-                // the number of active files.  The persistent range snapshot
-                // below handles the normal path, and the full scan remains a
-                // fallback only for rows outside persisted ranges.
-                IndexProto.RowLocation location = this.indexBuffer.lookupCache(rowId);
+                // A relocation is first buffered in memory and is flushed to
+                // SQLite later.  Check the complete active buffer before
+                // treating a row as a persistent-range miss; otherwise the
+                // fallback below can reload the retired SQLite range and
+                // return the old file location over a newer compact output.
+                IndexProto.RowLocation location = this.indexBuffer.lookup(rowId);
                 locations.add(location);
                 if (location == null)
                 {

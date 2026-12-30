@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -71,6 +72,46 @@ class PixelsTagCompactorSnapshotTest
             assertEquals(rowCount, snapshot.getTaggedRowCount());
             assertEquals(1, snapshot.getTagEntryCount());
             assertEquals(rowCount, snapshot.getUpdateLocationCount());
+        }
+        finally
+        {
+            snapshot.cleanup();
+        }
+    }
+
+    @Test
+    void laterUpdateBatchWinsWhenBatchesResolveToTheSamePhysicalRow() throws Exception
+    {
+        IndexService indexService = mock(IndexService.class);
+        doAnswer(invocation -> {
+            IndexService.UpdateBatchConsumer consumer = invocation.getArgument(2);
+            for (long batchId = 1; batchId <= 2; batchId++)
+            {
+                consumer.accept(IndexProto.UpdateBatch.newBuilder()
+                        .setTableId(1L)
+                        .setIndexId(2L)
+                        .setBatchId(batchId)
+                        .setRowSet(UpdateBatchRowSetCodec.encode(batchId, List.of(7L)))
+                        .addValues(IndexProto.UpdateBatchValue.newBuilder()
+                                .setColumnName("tag_a")
+                                .setTag(ByteString.copyFromUtf8(batchId == 1 ? "old" : "new"))
+                                .build())
+                        .build());
+            }
+            return null;
+        }).when(indexService).forEachUpdateBatch(anyLong(), anyLong(), any());
+        doAnswer(invocation -> List.of(IndexProto.RowIdLocation.newBuilder()
+                .setRowId(7L)
+                .setRowLocation(IndexProto.RowLocation.newBuilder()
+                        .setFileId(100L).setRgId(0).setRgRowOffset(0))
+                .build())).when(indexService).resolveRowLocations(anyLong(), any());
+
+        PixelsTagCompactor.TagIndexSnapshot snapshot = PixelsTagCompactor.prepareUpdateBatchSnapshot(
+                indexService, 1L, 2L, List.of("tag_a"));
+        try
+        {
+            Map<Integer, Map<String, byte[]>> updates = snapshot.getUpdateSpill().load(100L, 0, 0);
+            assertEquals("new", new String(updates.get(0).get("tag_a"), java.nio.charset.StandardCharsets.UTF_8));
         }
         finally
         {

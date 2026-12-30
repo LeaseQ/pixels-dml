@@ -247,3 +247,31 @@ UPDATE batch A -> COMPACT -> UPDATE 与 A 重叠的 batch B -> COMPACT
 4. 在 1M/10M 上完成 TagIndex V2、多轮覆盖、COMPACT 消费和读回测试；
 5. 在空闲的 100M 环境分别测 INSERT、UPDATE，保留真正改善吞吐且不放大存储的方案；
 6. 100M 新路径闭环后，再按容量预算启动 1B。
+
+## 8. P1 1M 闭环结果与实现修复（2026-12-30）
+
+按本计划先完成全新1M目标表的多轮覆盖验证：
+
+```text
+INSERT_NULL_1M -> UPDATE(v4, 60列) -> COMPACT -> UPDATE(v5, 60列) -> COMPACT
+```
+
+首轮UPDATE为1,000,000行、60列，Trino端总耗时2.535s；首轮COMPACT耗时45.16s。
+首轮物理读回的60列全部为v4。第二轮UPDATE仍为1,000,000行，耗时1.415s；抽样
+`resolveRowLocations`已返回首轮compact文件`fileId=362765`，证明rowId在compact后
+能够解析到新物理位置。第二轮COMPACT消费120个tag entries，耗时70.55s。最终读回
+为1,000,000行，60列全部v5值的行数1,000,000，残留v4值为0。
+
+验证期间修复了两个顺序语义问题：
+
+1. `SqliteMainIndex.getLocations`原先在cache miss后先加载持久化旧range，再执行活动
+   buffer fallback，导致旧位置覆盖尚未flush的新relocation。现在先查询活动buffer，
+   再回退SQLite range。
+2. `TagUpdateSpill.load`原先对同一`(row, column)`的不同值抛出冲突。`forEachUpdateBatch`
+   已保证按递增`batchId`返回，因此现在采用后写批次覆盖前写批次，形成明确的
+   last-write-wins语义。
+
+新增回归测试覆盖重叠UpdateBatch；`PixelsTagCompactorSnapshotTest`为5/5通过，
+`TestSqliteMainIndex`为26项通过、1项既有skip。下一步是把该闭环扩大到10M，再进入
+100M新路径的INSERT/UPDATE/COMPACT和restart读回；在100M闭环完成前不启动1B正式
+UPDATE/COMPACT。

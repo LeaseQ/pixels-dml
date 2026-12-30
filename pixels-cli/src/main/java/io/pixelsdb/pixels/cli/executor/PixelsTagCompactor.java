@@ -502,12 +502,12 @@ final class PixelsTagCompactor
                     }
                     Map<String, byte[]> columns = updates.computeIfAbsent(rowOffset,
                             ignored -> new LinkedHashMap<>());
-                    byte[] previous = columns.putIfAbsent(columnName, tag);
-                    if (previous != null && !Arrays.equals(previous, tag))
-                    {
-                        throw new IOException("conflicting tag updates for row offset " + rowOffset +
-                                " and column '" + columnName + "'");
-                    }
+                    // UpdateBatch records are replayed in strictly increasing
+                    // batch-id order.  Multiple batches may therefore target
+                    // the same physical row after a relocation; the later
+                    // batch is the visible value and must replace the older
+                    // value rather than making COMPACT fail.
+                    columns.put(columnName, tag);
                 }
             }
             Files.deleteIfExists(path);
