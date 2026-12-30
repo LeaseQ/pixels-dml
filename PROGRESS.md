@@ -1784,6 +1784,13 @@ CLI CPU约70%、RSS约36GiB。未发现OOM、异常或ERROR，`compact/`仍未�
 100M行/60列物理读回及checkpoint/restart读回尚未开始。该阶段记录不包含本地三个
 未提交源码文件。
 
+**2026-12-30 08:58 UTC正式COMPACT主键解析检查点：** `v-0-ordered`中的非零物理
+输出仍约5.3GiB；CLI主线程已离开tag快照HashMap汇总，当前在
+`resolvePrimaryEntries` RPC的protobuf解析/等待路径。CLI PID 3625135与Retina PID
+3505978均仍活跃，CLI RSS约15.7GiB、CPU约70.4%，Retina RSS约25.2GiB、CPU约141%；
+根盘可用约292GiB。任务仍未publish、物理读回或验收，本检查点也不包含本地三个未
+提交源码文件。
+
 2026-12-29 18:53 UTC阶段切换：100M正式COMPACT恢复进程（PID 3589722）已完成
 `column-58`并进入`column-59`，等待约45秒后确认切换。当前`column-59`临时目录约
 327,930,607字节；CLI仍活跃，CPU约71.8%、RSS约36.2GiB，根盘剩余约292GiB（67%）。
