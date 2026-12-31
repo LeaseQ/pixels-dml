@@ -2665,3 +2665,20 @@ Trino全量读回通过：`rows=100000000, min_id=1, max_id=100000000`；
 最新安排并讨论是否进入1B，不在本记录提交后自行启动1B，也不开展预热、重复测量、
 并发梯度或限速实验。
 
+**2026-12-31 20:15 UTC P1 100M后1B容量复核：** 重新拉取远端分支后确认没有新的
+实验安排；RFC要求先做容量门禁，不自动启动1B。隔离主机只读快照为：总内存约503GiB，
+`free -h`显示available约389GiB、free约39GiB、swap已用约3.4GiB；隔离Retina
+进程为`-Xmx64G`，JVM heap committed 64GiB、used约49.2GiB，RSS约86.8GiB。当前
+磁盘总915GiB、已用约693GiB、可用约176GiB。
+
+已验收目录大小为：`v2_spillcodec_100m_20261231l`约33GiB，
+`v2_spillcodec_10m_20261231k`约3.4GiB，`v2_spillcodec_1m_20261231j`约344MiB；
+正式1B空标签目录`insert_null_1b_formal_20261226`约59GiB。按100M tagged COMPACT
+的33GiB输出和1.49GiB spill峰值作保守线性投影，1B tagged输出约330GiB、spill约15GiB，
+加上59GiB基础输入和运行余量，当前至少缺约220--250GiB磁盘。该数值是容量门禁投影，
+不是1B实测结果。
+
+历史失败/重复目标目录可初步识别出约40--50GiB的候选回收空间，但隔离
+`pixels-home`约119GiB包含多个表的索引和运行状态，不能直接按目录删除；必须先逐表核对
+元数据、保留RFC证据并使用可恢复的清理流程。当前未执行任何破坏性清理，也未启动1B。
+
