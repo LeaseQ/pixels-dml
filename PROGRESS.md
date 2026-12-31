@@ -2682,3 +2682,11 @@ Trino全量读回通过：`rows=100000000, min_id=1, max_id=100000000`；
 `pixels-home`约119GiB包含多个表的索引和运行状态，不能直接按目录删除；必须先逐表核对
 元数据、保留RFC证据并使用可恢复的清理流程。当前未执行任何破坏性清理，也未启动1B。
 
+**2027-01-01 明确失败对象清理清单：** 已只读核对三张不计入基线的失败表及其精确
+物理目录：`v2_insert_then_update_100m_20261231e`（约4.0GiB，INSERT flush失败）、
+`v2_insert_then_update_100m_20261231g`（约28KiB，字段类型不匹配）和
+`v2_spillcodec_1m_20261231i`（约123MiB，旧connector试运行）。三者合计约4.1GiB，
+目录无打开文件；正式1B NULL、已验收V2表、`pixels-home`和全部Git/RFC证据均保留。
+执行记录见 `RFC_CAPACITY_CLEANUP_CANDIDATES_20270101.md`。清理后仍需重新做容量门禁，
+不因释放这部分空间自动启动1B。
+
