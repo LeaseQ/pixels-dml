@@ -7,7 +7,9 @@
 ## 事实核验
 
 - 原始生成输入：`/home/pixels/projects/pixels-benchmark/68col-generator/data-1b`；
-- 约 `226 GiB`，包含 129 个 CSV 分片；
+- `241,796,771,098` 字节（约 `225.2 GiB`），包含 129 个普通文件；
+- 其中 `part-00000.csv`--`part-00127.csv` 共 128 个 CSV 分片，另有一个
+  `part-00009.csv.compact.2828556` sidecar（`1,002,671,959` 字节）；
 - `lsof +D` 未发现当前进程打开这些文件；
 - 正式 NULL 基线 `pixels.baseline_1b.insert_null_1b_formal_20261226` 已核验：
   `count=1,000,000,000`、`min(id)=1`、`max(id)=1,000,000,000`，
@@ -42,4 +44,10 @@
 ## 当前决定
 
 本 RFC 只记录容量门禁和取舍，尚未删除 `data-1b`，也未启动 1B UPDATE/COMPACT。
+逐文件核验命令为：
+
+```bash
+find /home/pixels/projects/pixels-benchmark/68col-generator/data-1b \
+  -maxdepth 1 -type f -printf '%f\t%s\t%TY-%Tm-%TdT%TH:%TM:%TS\n' | sort -V
+```
 需要明确选择 A、B 或 C 后再继续。
