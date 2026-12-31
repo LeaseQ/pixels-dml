@@ -2696,3 +2696,9 @@ Trino全量读回通过：`rows=100000000, min_id=1, max_id=100000000`；
 `v2_spillcodec_100m_20261231l`、正式1B NULL目录和`pixels-home`均仍在。该清理不改变
 1B容量门禁结论，也未启动1B UPDATE/COMPACT。
 
+**2027-01-01 第二批历史清理清单：** 只读审计确认 1B 路径探针、恢复探针、旧
+`streamspill3` 100M 失败对象和被拒绝的 1M 中间态共九个对象无打开文件，预计约
+9.7GiB。清单见 `RFC_CAPACITY_CLEANUP_HISTORICAL_20270101.md`；正式1B NULL、已验收
+V2闭环、接受的旧对照、`pixels-home`/RocksDB/metadata/checkpoint和Git/RFC证据均列为
+保留项。提交清单后再执行精确元数据和目录清理，不因该批清理自动启动1B。
+
