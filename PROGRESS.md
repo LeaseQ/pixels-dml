@@ -2690,3 +2690,9 @@ Trino全量读回通过：`rows=100000000, min_id=1, max_id=100000000`；
 执行记录见 `RFC_CAPACITY_CLEANUP_CANDIDATES_20270101.md`。清理后仍需重新做容量门禁，
 不因释放这部分空间自动启动1B。
 
+**2027-01-01 清理执行完成：** 三张失败表的元数据已删除，三个精确物理目录也已删除并
+复核为不存在，释放约4.1GiB；根盘可用空间由约176GiB升至约180GiB。已验收的
+`v2_spillcodec_1m_20261231j`、`v2_spillcodec_10m_20261231k`、
+`v2_spillcodec_100m_20261231l`、正式1B NULL目录和`pixels-home`均仍在。该清理不改变
+1B容量门禁结论，也未启动1B UPDATE/COMPACT。
+

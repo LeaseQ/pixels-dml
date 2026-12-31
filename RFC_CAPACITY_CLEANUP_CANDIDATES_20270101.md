@@ -40,3 +40,18 @@ Git/RFC 证据不在清理范围内。
 5. 重新执行 1B 容量门禁，不因回收 4.1 GiB 自动启动 1B UPDATE/COMPACT。
 
 本次清理不代表 1B 容量已经满足；按 100M 实测投影仍需解决约 220--250 GiB 的缺口。
+
+## 执行结果
+
+2027-01-01 已完成上述步骤。三张失败表的 Trino 元数据均返回 `DROP TABLE` 成功，
+随后三个物理目录均核验为不存在。`df -h` 从约 176 GiB 可用变为约 180 GiB 可用。
+以下保留对象复核仍通过：
+
+- `v2_spillcodec_1m_20261231j`：约344 MiB；
+- `v2_spillcodec_10m_20261231k`：约3.4 GiB；
+- `v2_spillcodec_100m_20261231l`：约33 GiB；
+- `insert_null_1b_formal_20261226`：约59 GiB；
+- `pixels-home`：约119 GiB。
+
+删除的是明确失败的原始实验目录，不可从该主机恢复；失败原因、路径和清理结果已由本
+RFC、`PROGRESS.md` 和 Git 提交保留。1B UPDATE/COMPACT 仍未启动。
