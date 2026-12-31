@@ -399,6 +399,14 @@ final class PixelsTagCompactor
         private final LinkedHashMap<String, DataOutputStream> outputs = new LinkedHashMap<>(
                 64, 0.75f, true);
         private final Set<String> updateColumnNames = new HashSet<>();
+        /**
+         * Values belonging to one durable UpdateBatch are constant for every
+         * row in that batch.  Keep that small batch-level dictionary in memory
+         * and let the row spill contain only a reference to it.  This avoids
+         * writing the same column names and tag bytes once per row.
+         */
+        private final Map<Long, Map<String, byte[]>> valueSets = new HashMap<>();
+        private long nextValueSetId = 1L;
 
         private TagUpdateSpill() throws IOException
         {
@@ -449,6 +457,47 @@ final class PixelsTagCompactor
             output.write(tag);
         }
 
+        long registerValueSet(List<IndexProto.UpdateBatchValue> values)
+        {
+            Map<String, byte[]> valueSet = new LinkedHashMap<>();
+            for (IndexProto.UpdateBatchValue value : values)
+            {
+                if (value.getColumnName().isEmpty())
+                {
+                    continue;
+                }
+                updateColumnNames.add(value.getColumnName());
+                valueSet.put(value.getColumnName(), value.getTag().toByteArray());
+            }
+            if (valueSet.isEmpty())
+            {
+                throw new IllegalArgumentException("cannot register an empty UpdateBatch value set");
+            }
+            long valueSetId = nextValueSetId++;
+            valueSets.put(valueSetId, valueSet);
+            return valueSetId;
+        }
+
+        /**
+         * Append one physical row's reference to a batch-level value set.
+         * The -1 marker is impossible for a physical row offset and allows
+         * load() to remain backward-compatible with the original per-column
+         * spill records produced by append().
+         */
+        void appendValueSet(long fileId, int rowGroupId, int rowOffset, long valueSetId)
+                throws IOException
+        {
+            if (!valueSets.containsKey(valueSetId))
+            {
+                throw new IOException("unknown UpdateBatch value set: " + valueSetId);
+            }
+            int blockId = rowOffset / TAG_UPDATE_BLOCK_ROWS;
+            DataOutputStream output = outputFor(fileId, rowGroupId, blockId);
+            output.writeInt(-1);
+            output.writeInt(rowOffset);
+            output.writeLong(valueSetId);
+        }
+
         Set<String> getUpdateColumnNames()
         {
             return Set.copyOf(updateColumnNames);
@@ -480,7 +529,7 @@ final class PixelsTagCompactor
             {
                 while (true)
                 {
-                    final int rowOffset;
+                    int rowOffset;
                     try
                     {
                         rowOffset = input.readInt();
@@ -488,6 +537,20 @@ final class PixelsTagCompactor
                     catch (java.io.EOFException endOfFile)
                     {
                         break;
+                    }
+                    if (rowOffset == -1)
+                    {
+                        rowOffset = input.readInt();
+                        long valueSetId = input.readLong();
+                        Map<String, byte[]> valueSet = valueSets.get(valueSetId);
+                        if (valueSet == null)
+                        {
+                            throw new IOException("unknown UpdateBatch value set: " + valueSetId);
+                        }
+                        Map<String, byte[]> columns = updates.computeIfAbsent(rowOffset,
+                                ignored -> new LinkedHashMap<>());
+                        columns.putAll(valueSet);
+                        continue;
                     }
                     String columnName = input.readUTF();
                     int tagLength = input.readInt();
@@ -540,6 +603,7 @@ final class PixelsTagCompactor
                     }
                     Files.deleteIfExists(directory);
                 }
+                valueSets.clear();
             }
             catch (IOException e)
             {
@@ -747,6 +811,7 @@ final class PixelsTagCompactor
                 }
                 taggedRowCount[0] += rowIds.size();
                 tagEntryCount[0] += values.size();
+                long valueSetId = spill.registerValueSet(values);
 
                 for (int offset = 0; offset < rowIds.size(); offset += MAX_PRIMARY_RESOLUTION_KEYS_PER_RPC)
                 {
@@ -766,18 +831,17 @@ final class PixelsTagCompactor
                             throw new IndexException("row-location response is not aligned with UpdateBatch row set");
                         }
                         IndexProto.RowLocation physical = location.getRowLocation();
-                        for (IndexProto.UpdateBatchValue value : values)
+                        try
                         {
-                            try
-                            {
-                                spill.append(physical.getFileId(), physical.getRgId(),
-                                        physical.getRgRowOffset(), value.getColumnName(),
-                                        value.getTag().toByteArray());
-                            }
-                            catch (IOException e)
-                            {
-                                throw new IndexException("failed to spill UpdateBatch tag values", e);
-                            }
+                            // The batch values are registered once above;
+                            // append one compact row reference instead of
+                            // repeating all 60 column names and tag bytes.
+                            spill.appendValueSet(physical.getFileId(), physical.getRgId(),
+                                    physical.getRgRowOffset(), valueSetId);
+                        }
+                        catch (IOException e)
+                        {
+                            throw new IndexException("failed to spill UpdateBatch row reference", e);
                         }
                     }
                 }

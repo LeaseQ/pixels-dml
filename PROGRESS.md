@@ -2605,3 +2605,16 @@ e4_tag1=100000000, e4_tag30=100000000, null_tag1=0
 继续按RFC先完成共享TagIndex/有界COMPACT优化与容量门禁；本地三个既有未提交源码文件仍
 未纳入本提交。
 
+**2026-12-31 18:51 UTC P1 spill 编码 1M 验证完成：** 先修正隔离 Trino 运行时包与源码不一致的问题。原隔离 connector 实际只有 `appendShared`，没有 `appendResolved`，因此此前新表 UPDATE 虽然 exact eligible，仍走旧 shared TagIndex 路径；使用包含 `UpdateBatch` V2 和 `3ff0a24` split 修复的隔离构建重新部署后，connector 48/48 测试通过，Trino 使用隔离 `PIXELS_CONFIG` 启动并进入 `starting=false`。
+
+在全新目标表 `v2_spillcodec_1m_20261231j` 上完成真实验证：
+
+- 空标签 INSERT 1,000,000 行，Trino `physicalWrittenBytes=63,870,486`，客户端查询 elapsed 10.453s；
+- 60 列 UPDATE 返回 1,000,000 行，`mode=update_batch`、单 RPC、请求 1,529 bytes，Trino elapsed 2.624s；
+- 新 `TagUpdateSpill` 将一批 UpdateBatch 的 60 个列值登记一次，每个物理行只写 `(rowOffset, valueSetId)` 引用；
+- COMPACT 消费 60 个 tag entries，重写 1,000,000 行，`batches=245`，构建 21.693s，`read_ms=971.678`、`primary_key_ms=183.082`、`update_ms=2821.450`、`writer_ms=2523.873`；
+- resolve 1,000,000 行 / 62 RPC，relocation 1,000,000 行 / 512 RPC，publish 成功；
+- Trino 全量读回为 `rows=1000000, min_id=1, max_id=1000000`，`tag_1_type/tag_30_type/tag_1_para/tag_30_para` 均为 1,000,000 个非空，`e6_tag_1/e6_tag_30` 计数均为 1,000,000。
+
+该运行没有出现旧 100M shared spill 的磁盘放大，临时目录在快照阶段观察到仅为 12KiB 量级；该值不是独立的高频峰值采样，因此后续仍需在 10M/100M 复测时记录更严格的 spill 字节峰值。该结果只证明新编码的 1M 工程正确性和量级方向，不改变 1B 尚需 10M/100M 容量门禁的结论。
+

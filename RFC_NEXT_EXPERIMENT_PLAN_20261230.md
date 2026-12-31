@@ -395,3 +395,56 @@ P2 100M的INSERT、100个1M exact UPDATE、物理COMPACT、resolve/relocation、
 下一步先按本RFC完成共享TagIndex/rowSet持久化和有界COMPACT设计，随后做容量与磁盘门禁，
 再决定是否进入1B正式实验。当前本地Pixels仓库的三个既有未提交源码文件不属于本轮文档
 提交范围。
+
+## 12. P1 共享 UpdateBatch 值的 spill 编码 1M 验证（2026-12-31）
+
+### 12.1 运行时包校正
+
+先发现隔离 Trino 虽已从源码仓库部署 split 修复，但实际加载的 connector 仍是旧包：
+`PixelsMetadata$1`/`$2` 没有 `appendResolved`，UPDATE 因而记录为 `mode=shared`，不能用于
+验证 V2 COMPACT。使用包含 `bb89faf` 的 UpdateBatch V2 connector 源码，叠加当前
+`3ff0a24` 的 `PixelsSplitManager` 修复重新构建；48 个 connector 测试全部通过。重新部署
+后通过 `javap` 确认运行时 `PixelsMetadata$2.appendResolved` 存在，并用隔离
+`PIXELS_CONFIG` 启动成功。
+
+### 12.2 新 spill 编码
+
+V2 COMPACT 的 `TagUpdateSpill` 现在为每个 durable `UpdateBatch` 在内存中登记一次列值字典，
+每个物理行只写：
+
+```text
+marker(-1), rowOffset, valueSetId
+```
+
+旧的 `(rowOffset, columnName, tagBytes)` 记录仍可读取，因此该变更只影响新的 V2 临时
+spill，不改变旧格式兼容性。目标是避免 60 个标签列的列名和标签字节对每一行重复落盘。
+
+### 12.3 1M 实测闭环
+
+全新目标表 `v2_spillcodec_1m_20261231j` 完成：
+
+```text
+INSERT_NULL_1M -> UPDATE(1M, 60列, update_batch) -> COMPACT -> Trino readback
+```
+
+UPDATE 日志为 `rows=1000000, mode=update_batch, rpc_count=1, request_bytes=1529`，
+Trino elapsed 2.624s。COMPACT 日志为：
+
+```text
+tag_entries=60, tagged_rows=1000000, resolve_rows=1000000
+rows=1000000, batches=245
+read_ms=971.677, primary_key_ms=183.082
+update_ms=2821.450, writer_ms=2523.873
+build=21.693s, resolve_rpc_count=62, relocation_rpc_count=512
+```
+
+publish 成功。Trino 全量读回返回 1,000,000 行，id 范围为 1..1,000,000，30 个 type/para
+代表列均为 1,000,000 个非空值，`tag_1_type='e6_tag_1'` 和 `tag_30_type='e6_tag_30'`
+的计数均为 1,000,000。临时 spill 目录在观测点为 12KiB 量级，未出现旧 100M 路径的
+GiB 级重复列值落盘；由于不是高频采样，该值不作为最终峰值，只作为方向性证据。
+
+### 12.4 下一步
+
+该轮只闭合 1M 的 V2 spill 编码正确性，不能直接外推 1B。下一步应在 10M/100M 上重复
+V2 COMPACT 并增加高频临时目录字节采样，记录 `spill_peak_bytes`、CLI RSS、根盘余量和
+compact wall time；只有这些证据和容量门禁同时通过后，才重新评估 1B。
