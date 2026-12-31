@@ -2640,3 +2640,28 @@ Trino全量读回通过：`rows=10,000,000, min_id=1, max_id=10,000,000`；
 因此新spill编码已通过1M和10M两级正确性及资源观察；下一步按RFC扩大到100M，
 仍不直接启动1B，且不开展预热、重复测量、并发梯度或限速实验。
 
+**2026-12-31 20:04 UTC P1 spill 编码 100M 验证完成：** 在全新目标表
+`v2_spillcodec_100m_20261231l`上完成空标签INSERT、100个连续1M exact UPDATE、V2
+COMPACT和Trino全量读回。INSERT写入100,000,000行，提交后验收为
+`rows=100000000, min_id=1, max_id=100000000`，4个代表标签列均为NULL；UPDATE按
+100个连续1M范围串行完成，累计100,000,000行，所有批次返回1,000,000行。
+
+100M COMPACT消费`tag_entries=6000, tagged_rows=100000000, resolve_rows=100000000`，
+物理重写指标为`batches=24427`、`read_ms=46082.642`、`primary_key_ms=7042.799`、
+`update_ms=377317.592`、`writer_ms=178483.508`；resolve为100M行/6,103 RPC，
+`resolve_ms=995746.451`；relocation为100M行/48,891 RPC。compact文件构建耗时
+`2012.521s`，stage publish成功，输出文件为`fileId=366492`对应的compact文件。
+
+本轮使用0.5s级高频采样记录资源峰值：新格式spill目录峰值
+`1,601,044,480B`（约1.49GiB），CLI Java RSS峰值`9,401,144KiB`（约8.96GiB），
+根盘最低可用`191,640,700KiB`（约182.8GiB）。COMPACT期间未发生OOM或磁盘耗尽，
+spill在物理重写后回收，最终根盘仍有约176GiB可用。
+
+Trino全量读回通过：`rows=100000000, min_id=1, max_id=100000000`；
+`tag_1_type/tag_30_type/tag_1_para/tag_30_para`均为100,000,000个非空值，
+`tag_1_type='e4_tag_1'`和`tag_30_type='e4_tag_30'`均命中100,000,000行；
+`id=1`和`id=100000000`边界行均读回`e4_tag_1/e4_tag_30/3.1400`。
+至此新spill编码已通过1M、10M和100M三级闭环及高频资源采样。下一步先拉取远端
+最新安排并讨论是否进入1B，不在本记录提交后自行启动1B，也不开展预热、重复测量、
+并发梯度或限速实验。
+

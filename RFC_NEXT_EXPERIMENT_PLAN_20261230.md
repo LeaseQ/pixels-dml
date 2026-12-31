@@ -500,3 +500,62 @@ e4_tag_1=10000000, e4_tag_30=10000000
 V2 spill编码现已通过1M和10M两级工程正确性、COMPACT发布及Trino读回验收。下一步
 执行100M新路径INSERT/UPDATE/COMPACT，并继续保留高频spill、RSS和磁盘采样；100M
 通过前不启动1B。当前阶段仍不开展预热、重复测量、并发梯度或限速实验。
+
+## 14. P1 共享 UpdateBatch 值的 spill 编码 100M 验证（2026-12-31）
+
+### 14.1 INSERT与UPDATE
+
+全新目标表 `v2_spillcodec_100m_20261231l` 完成：
+
+```text
+INSERT_NULL_100M -> 100 x UPDATE(1M, 60列, update_batch) -> COMPACT -> Trino readback
+```
+
+INSERT后验收为100,000,000行、id范围1..100,000,000，4个代表标签列全部NULL。UPDATE
+严格拆成100个连续1M范围串行执行，累计100,000,000行，所有批次均返回1,000,000行，
+未与COMPACT并行。
+
+### 14.2 COMPACT指标
+
+```text
+tag_entries=6000, tagged_rows=100000000, resolve_rows=100000000
+rows=100000000, batches=24427
+read_ms=46082.642, primary_key_ms=7042.799
+update_ms=377317.592, writer_ms=178483.508
+resolve_rpc_count=6103, resolve_ms=995746.451
+relocation_rpc_count=48891, build=2012.521s
+```
+
+物理重写、resolve、relocation和publish全部成功，输出compact文件为`fileId=366492`。
+本轮`stage=physical_rewrite`的`worker_ms=1006476.420`，`non_resolve_worker_ms`
+为10,729.968ms；最终publish成功。
+
+### 14.3 高频资源证据
+
+本轮用约0.5s采样记录COMPACT期间的临时spill目录、CLI RSS和根盘余量：
+
+| 指标 | 峰值/最低值 |
+| --- | ---: |
+| 新格式spill目录峰值 | 1,601,044,480B（约1.49GiB） |
+| CLI Java RSS峰值 | 9,401,144KiB（约8.96GiB） |
+| 根盘最低可用空间 | 191,640,700KiB（约182.8GiB） |
+
+spill在物理重写后回收，任务没有OOM或磁盘耗尽；结束时根盘仍约176GiB可用。
+该资源峰值用于100M容量门禁证据，不外推为1B的最终保证。
+
+### 14.4 Trino读回与阶段结论
+
+全量SQL读回为：
+
+```text
+rows=100000000, min_id=1, max_id=100000000,
+tag_1_type=100000000, tag_30_type=100000000,
+tag_1_para=100000000, tag_30_para=100000000,
+e4_tag_1=100000000, e4_tag_30=100000000
+```
+
+边界行`id=1`和`id=100000000`均读回`e4_tag_1/e4_tag_30/3.1400`。因此V2 spill编码
+已通过1M、10M和100M三级工程正确性、COMPACT发布、资源采样和Trino全量读回。
+
+100M闭环完成后，不自动启动1B；先拉取远端最新安排并确认1B正式实验的容量与磁盘
+口径。当前仍不开展预热、重复测量、并发梯度或限速实验。
