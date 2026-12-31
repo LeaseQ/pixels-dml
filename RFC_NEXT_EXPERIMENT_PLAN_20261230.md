@@ -360,3 +360,38 @@ e4_tag1=29751104, e4_tag30=29751104, null_tag1=0
 2. 重启后的物理文件和主索引检查通过；
 3. Trino全表可查询读回未通过，100M不能标记为完整闭环；
 4. 在修复或刷新compact layout的row-group元数据并重新完成Trino全量读回前，不启动1B。
+
+## 11. P2 100M读回修复与闭环结论（2026-12-31）
+
+### 11.1 根因与修复
+
+100M compact文件物理上已经包含100,000,000行和108个row group；读回只有29.75M行的
+原因是connector的`PixelsSplitManager`在compact路径沿用了layout中的旧
+`numRowGroupInFile`。compact完成后，layout中的这个计数可能仍是旧文件值，导致split
+规划只覆盖compact文件前约32个row group。
+
+Trino仓库提交`3ff0a24`（`fix: derive compact splits from current file row groups`）已修复
+该问题：按路径解析当前fileId并读取当前文件的`getNumRowGroup()`，同时缓存每个路径的结果；
+旧layout值仅保留为元数据服务异常时的fallback。connector使用当前Pixels源码依赖重新编译，
+部署到隔离Trino并用正式隔离`PIXELS_CONFIG`启动（etcd `22389`）。
+
+### 11.2 重启后验收
+
+同一`v2_insert_then_update_100m_20261231h`在connector替换及Trino重启后，全量读回结果为：
+
+```text
+rows=100000000, min_id=1, max_id=100000000,
+e4_tag1=100000000, e4_tag30=100000000, null_tag1=0
+```
+
+另外执行`id > 90000000 ORDER BY id LIMIT 5`，返回`90000001..90000005`，并且
+`tag_1_type=e4_tag_1`、`tag_30_type=e4_tag_30`。这证明之前的29.75M是split规划截断，
+不是INSERT、UPDATE、COMPACT或主索引丢数据。
+
+### 11.3 状态与下一步
+
+P2 100M的INSERT、100个1M exact UPDATE、物理COMPACT、resolve/relocation、publish、
+物理文件验收、Trino全量读回和Trino重启后读回均已通过，100M闭环成立。1B仍不直接启动：
+下一步先按本RFC完成共享TagIndex/rowSet持久化和有界COMPACT设计，随后做容量与磁盘门禁，
+再决定是否进入1B正式实验。当前本地Pixels仓库的三个既有未提交源码文件不属于本轮文档
+提交范围。

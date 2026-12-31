@@ -2583,3 +2583,25 @@ compact layout的row-group元数据，再重新做Trino全量读回。
 本地既有的`MainIndexBuffer.java`、`PixelsRecordReaderImpl.java`、`StringColumnWriter.java`
 三个未提交源码文件仍未纳入本提交。
 
+**2026-12-31 18:16 UTC P2 100M Trino读回修复并闭环：** 根因已在Trino connector中复现并
+修复。`PixelsSplitManager`在compact路径使用layout中可能过期的`numRowGroupInFile`，而不是
+按当前compact fileId重新读取文件元数据，因此compact文件实际有108个row group时只生成了
+前约32个row group的split。修复提交为Trino仓库`3ff0a24`（`fix: derive compact splits from
+current file row groups`）：按文件路径解析当前fileId，再读取当前文件的`getNumRowGroup()`，
+并在同一查询中缓存该结果；旧元数据只作为服务不可用时的fallback。
+
+修复后的connector已用当前Pixels源码依赖重新编译并部署到隔离Trino。隔离Trino使用正式的
+`PIXELS_CONFIG`（etcd端口22389）重启成功；旧connector目录已移到隔离运行时备份目录，主
+Trino、主Pixels daemon和实验数据未修改。重启后对同一compact表执行全量SQL读回：
+
+```text
+rows=100000000, min_id=1, max_id=100000000,
+e4_tag1=100000000, e4_tag30=100000000, null_tag1=0
+```
+
+边界查询`id > 90000000 ORDER BY id LIMIT 5`返回`90000001..90000005`，两列标签均为
+`e4_tag_1/e4_tag_30`。因此100M的物理文件、主索引、Trino全量查询以及Trino重启后的读回
+现已全部通过，P2 100M INSERT/UPDATE/COMPACT/restart-readback闭环成立。1B仍不立即启动，
+继续按RFC先完成共享TagIndex/有界COMPACT优化与容量门禁；本地三个既有未提交源码文件仍
+未纳入本提交。
+
