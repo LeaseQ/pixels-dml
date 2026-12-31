@@ -302,3 +302,61 @@ relocation RPC为4,973；第二轮消费1,200个tag entries，构建耗时682.18
 
 P1 1M/10M V2多轮闭环现已通过。下一步进入P2：100M新路径INSERT、UPDATE、COMPACT和
 restart读回；在100M闭环通过前不启动1B正式UPDATE/COMPACT。
+
+## 10. P2 100M INSERT/UPDATE/COMPACT结果与读回阻塞（2026-12-31）
+
+在全新目标表`v2_insert_then_update_100m_20261231h`上完成正确schema的正式100M INSERT、
+100个1M UPDATE批次和首轮COMPACT。两个前置失败目标不计入基线：`...100m_20261231e`的
+INSERT在98.765%处触发隔离Retina Java heap OOM；`...100m_20261231g`在写入前因
+`dim_3`类型错误失败。
+
+### 10.1 INSERT与UPDATE
+
+- INSERT写入100,000,000行，客户端耗时611,539ms（10.19min），物理写入约5.666GB，
+  峰值Trino查询内存约5.65GB；提交后`id=1..100000000`，30组标签全NULL。
+- Retina使用64GiB heap，INSERT成功且未发生OOM。
+- UPDATE拆成100个连续1M范围，每片设置60列e4值，累计约362s；100片全部为
+  `exact_eligible=true, mode=update_batch`、单RPC并持久化共享UpdateBatch。
+
+### 10.2 COMPACT
+
+COMPACT快照指标为`tag_entries=6000, tagged_rows=100000000, resolve_rows=100000000`。
+spill峰值约162GiB，磁盘最低剩余约107GiB。物理阶段指标如下：
+
+| 指标 | 结果 |
+| --- | ---: |
+| 重写行数 | 100,000,000 |
+| `batches` | 24,420 |
+| `read_ms` | 39,690.436 |
+| `primary_key_ms` | 6,144.001 |
+| `update_ms` | 454,888.690 |
+| `writer_ms` | 190,361.155 |
+| compact文件构建 | 4,315.971s（约71.9min） |
+| resolve | 100,000,000行 / 6,101 RPC |
+| relocation | 100,000,000行 / 48,891 RPC |
+
+publish成功，输出主索引文件为`fileId=364164`。直接读取compact footer确认
+`rows=100000000, rowGroups=108`，id范围1..100,000,000，所有标签列均为e4且无NULL；
+主索引两端rowId均解析到该新文件。
+
+### 10.3 重启读回与阻塞
+
+按本计划重启隔离Retina，checkpoint `1420161`恢复完成并手动切换为`READY`。重启后
+物理footer和主索引结果不变，但Trino SQL全表读回在重启前后均为：
+
+```text
+rows=29751104, min_id=1, max_id=29759296,
+e4_tag1=29751104, e4_tag30=29751104, null_tag1=0
+```
+
+进一步的`id > 90000000`查询无结果。物理compact文件本身不是29.75M：它的footer明确为
+100M行、108个row group。现有`PixelsSplitManager`在compact路径使用layout中旧的
+`numRowGroupInFile`，只生成前约32个row group的split，导致Trino扫描被截断。这是一个
+可复现的connector/layout元数据问题，不是本轮INSERT、UPDATE或COMPACT的OOM/磁盘失败。
+
+因此100M当前状态为：
+
+1. 物理INSERT、共享UPDATE batch、物理COMPACT、resolve/relocation和publish通过；
+2. 重启后的物理文件和主索引检查通过；
+3. Trino全表可查询读回未通过，100M不能标记为完整闭环；
+4. 在修复或刷新compact layout的row-group元数据并重新完成Trino全量读回前，不启动1B。

@@ -2538,3 +2538,48 @@ INSERT/UPDATE/COMPACT及restart读回；100M闭环前不启动1B正式UPDATE/COM
 本地既有的`MainIndexBuffer.java`、`PixelsRecordReaderImpl.java`、`StringColumnWriter.java`
 三个未提交源码文件仍未纳入本提交。
 
+**2026-12-31 17:20 UTC P2 100M INSERT/UPDATE/COMPACT：** 按远端计划在全新目标表
+`v2_insert_then_update_100m_20261231h`完成正式100M INSERT和100个1M UPDATE批次。
+此前目标`...100m_20261231e`的INSERT在98.765%处因隔离Retina真实Java heap OOM失败，
+不计入基线；目标`...100m_20261231g`因建表时`dim_3`类型错误在写入前失败，也不计入基线。
+
+正确目标`...100m_20261231h`的INSERT查询为
+`20261230_211600_00111_vspdr`：写入100,000,000行，客户端耗时611,539ms（10.19min），
+Trino记录物理写入约5.666GB、峰值查询内存约5.65GB；提交后校验为
+`rows=100000000, min_id=1, max_id=100000000, null_tag1=100000000, null_tag30=100000000`。
+隔离Retina为64GiB heap，INSERT期间未再发生OOM。
+
+随后执行100个连续的1M范围UPDATE，每片设置60列为e4值，全部返回`UPDATE: 1000000 rows`，
+客户端累计耗时约362s。服务端核验为`ROUTE_EXACT=100`、`UPDATE_METRIC=100`，每片均为
+`exact_eligible=true, mode=update_batch`和单RPC；共享UpdateBatch尚未COMPACT前，物理列
+仍保持NULL是预期行为。
+
+首轮100M COMPACT使用`-Xmx32G` CLI和隔离Retina 64GiB heap。快照阶段最终记录
+`tag_entries=6000, tagged_rows=100000000, resolve_rows=100000000`；spill峰值约162GiB，
+磁盘最低剩余约107GiB，随后随快照消费回升。物理重写指标为：
+
+- `PIXELS_COMPACTION_ROW_METRIC rows=100000000, batches=24420`；
+- `read_ms=39690.436238`、`primary_key_ms=6144.000543`、`update_ms=454888.689505`、
+  `writer_ms=190361.154983`；
+- compact文件构建耗时4315.971s（约71.9min）；
+- `resolve_rows=100000000, resolve_rpc_count=6101`；
+- `relocated_rows=100000000, relocation_rpc_count=48891`；
+- `stage=publish`完成，输出文件为`fileId=364164`对应的compact文件。
+
+物理文件验收确认compact footer为`rows=100000000, rowGroups=108`，`id`文件级统计范围为
+1..100,000,000，60个标签列文件级统计均为e4且无NULL；直接Pixels reader读取末尾row group
+也得到e4标签。主索引直接解析`rowId=0`和`rowId=99999999`均指向新compact文件`fileId=364164`。
+
+按计划重启隔离Retina后，checkpoint `1420161`恢复完成，手动由`RECOVERING`切到`READY`，
+再次物理检查仍保持上述100M footer和主索引结果。但Trino SQL读回在重启前后都只返回
+`rows=29751104, min_id=1, max_id=29759296`，`id > 90000000`查不到行。该差异不是数据文件
+只写了29.75M：当前connector的`PixelsSplitManager`使用layout中旧的
+`numRowGroupInFile`生成compact split，实际输出有108个row group，却只扫描了前约32个。
+因此本次100M结论必须拆分为“物理COMPACT/主索引成功”和“Trino全表可查询读回未通过，存在
+旧split元数据截断问题”；不把100M标记为完整闭环，也不启动1B。需要先决定是否修复/刷新
+compact layout的row-group元数据，再重新做Trino全量读回。
+
+本轮新增重启读回日志保留在远端隔离目录；旧streamspill3仍为中止工程尝试，不计入成功基线。
+本地既有的`MainIndexBuffer.java`、`PixelsRecordReaderImpl.java`、`StringColumnWriter.java`
+三个未提交源码文件仍未纳入本提交。
+
