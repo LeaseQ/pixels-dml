@@ -448,3 +448,55 @@ GiB 级重复列值落盘；由于不是高频采样，该值不作为最终峰�
 该轮只闭合 1M 的 V2 spill 编码正确性，不能直接外推 1B。下一步应在 10M/100M 上重复
 V2 COMPACT 并增加高频临时目录字节采样，记录 `spill_peak_bytes`、CLI RSS、根盘余量和
 compact wall time；只有这些证据和容量门禁同时通过后，才重新评估 1B。
+
+## 13. P1 共享 UpdateBatch 值的 spill 编码 10M 验证（2026-12-31）
+
+### 13.1 闭环结果
+
+全新目标表 `v2_spillcodec_10m_20261231k` 完成：
+
+```text
+INSERT_NULL_10M -> 10 x UPDATE(1M, 60列, update_batch) -> COMPACT -> Trino readback
+```
+
+INSERT写入10,000,000行，物理写入`612,948,152B`，客户端墙钟约97.156s。10个UPDATE
+均通过exact路径，全部为`mode=update_batch`、单RPC，每批请求约1,001,543 bytes。
+
+COMPACT日志为：
+
+```text
+tag_entries=600, tagged_rows=10000000, resolve_rows=10000000
+rows=10000000, batches=2443
+read_ms=5296.118, primary_key_ms=820.079
+update_ms=35673.938, writer_ms=19863.964
+build=208.305s, resolve_rpc_count=611, relocation_rpc_count=4973
+```
+
+物理重写、resolve、relocation和publish全部成功。Trino全量读回为：
+
+```text
+rows=10000000, min_id=1, max_id=10000000,
+tag_1_type=10000000, tag_30_type=10000000,
+tag_1_para=10000000, tag_30_para=10000000,
+e4_tag_1=10000000, e4_tag_30=10000000
+```
+
+### 13.2 高频资源证据
+
+本轮对COMPACT期间的临时spill目录、CLI RSS和根盘可用空间进行约0.5s采样，
+采样文件保留在远端runtime目录。修正采样脚本后的峰值为：
+
+| 指标 | 峰值/最低值 |
+| --- | ---: |
+| 新格式spill目录峰值 | 110,592B（约108KiB） |
+| CLI Java RSS峰值 | 2,623,244KiB（约2.50GiB） |
+| 根盘最低可用空间 | 232,445,020KiB（约221.7GiB） |
+
+与旧shared spill在100M路径观察到的GiB级临时空间相比，新编码在10M上没有按
+“行数 × 60列”重复落盘列名和标签字节；但该结果仍是10M证据，不能线性外推到1B。
+
+### 13.3 状态与下一步
+
+V2 spill编码现已通过1M和10M两级工程正确性、COMPACT发布及Trino读回验收。下一步
+执行100M新路径INSERT/UPDATE/COMPACT，并继续保留高频spill、RSS和磁盘采样；100M
+通过前不启动1B。当前阶段仍不开展预热、重复测量、并发梯度或限速实验。

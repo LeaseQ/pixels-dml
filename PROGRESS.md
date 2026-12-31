@@ -2618,3 +2618,25 @@ e4_tag1=100000000, e4_tag30=100000000, null_tag1=0
 
 该运行没有出现旧 100M shared spill 的磁盘放大，临时目录在快照阶段观察到仅为 12KiB 量级；该值不是独立的高频峰值采样，因此后续仍需在 10M/100M 复测时记录更严格的 spill 字节峰值。该结果只证明新编码的 1M 工程正确性和量级方向，不改变 1B 尚需 10M/100M 容量门禁的结论。
 
+**2026-12-31 19:05 UTC P1 spill 编码 10M 验证完成：** 在全新目标表
+`v2_spillcodec_10m_20261231k`上完成空标签INSERT、10个连续1M exact UPDATE、V2
+COMPACT和Trino全量读回。INSERT写入10,000,000行，Trino物理写入
+`612,948,152B`，客户端墙钟约97.156s；随后10个UPDATE全部为
+`exact_eligible=true, mode=update_batch`、单RPC，每批请求约1,001,543 bytes。
+
+COMPACT消费`tag_entries=600`、`tagged_rows=10,000,000`，重写10,000,000行、
+`batches=2,443`，构建耗时208.305s。阶段指标为`read_ms=5,296.118`、
+`primary_key_ms=820.079`、`update_ms=35,673.938`、`writer_ms=19,863.964`；
+resolve为10,000,000行/611 RPC，relocation为10,000,000行/4,973 RPC，publish成功。
+
+本轮使用0.5s级独立采样记录COMPACT期间资源峰值：新批量spill目录峰值仅
+`110,592B`（约108KiB），CLI Java RSS峰值`2,623,244KiB`（约2.50GiB），
+根盘最低可用`232,445,020KiB`（约221.7GiB）。此前一次采样脚本的`df`字段解析
+错误已修正；最终峰值来自修正后的高频样本文件，不把错误的0GiB记录纳入结论。
+
+Trino全量读回通过：`rows=10,000,000, min_id=1, max_id=10,000,000`；
+`tag_1_type/tag_30_type/tag_1_para/tag_30_para`均为10,000,000个非空值，
+`tag_1_type='e4_tag_1'`和`tag_30_type='e4_tag_30'`均命中10,000,000行。
+因此新spill编码已通过1M和10M两级正确性及资源观察；下一步按RFC扩大到100M，
+仍不直接启动1B，且不开展预热、重复测量、并发梯度或限速实验。
+
