@@ -2708,3 +2708,10 @@ V2闭环、接受的旧对照、`pixels-home`/RocksDB/metadata/checkpoint和Git/
 provenance、`pixels-home`/RocksDB/metadata/checkpoint和Git/RFC证据均保留。
 1B容量门禁仍未通过，未启动1B UPDATE/COMPACT。
 
+**2027-01-01 清理后容量复核：** 当前根盘约915GiB总量、679GiB已用、190GiB可用；
+物理内存约503GiB、`MemAvailable`约390GiB。没有运行中的`pixels-cli`、1B UPDATE或
+COMPACT进程。剩余约22GiB `rebuild-data`主要是已接受的100M NULL provenance和旧100M
+对照，`pixels-home/rocksdb-single-clean`约114GiB是多表索引/运行状态，均未删除。
+按100M实测投影，1B容量仍短约210--240GiB；下一步需要外置/扩容存储或重新定义门禁，
+不靠调大JVM堆启动1B。
+
