@@ -2702,3 +2702,9 @@ Trino全量读回通过：`rows=100000000, min_id=1, max_id=100000000`；
 V2闭环、接受的旧对照、`pixels-home`/RocksDB/metadata/checkpoint和Git/RFC证据均列为
 保留项。提交清单后再执行精确元数据和目录清理，不因该批清理自动启动1B。
 
+**2027-01-01 第二批历史清理完成：** 九张失败/探针表的元数据已删除，九个精确目录均
+已复核不存在，释放约9.7GiB；根盘可用空间由约180GiB升至约190GiB。正式1B NULL、
+已验收V2闭环、接受的旧100M对照、正式1M `...clean2`、旧10M基线、100M NULL
+provenance、`pixels-home`/RocksDB/metadata/checkpoint和Git/RFC证据均保留。
+1B容量门禁仍未通过，未启动1B UPDATE/COMPACT。
+
