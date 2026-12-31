@@ -2715,3 +2715,11 @@ COMPACT进程。剩余约22GiB `rebuild-data`主要是已接受的100M NULL prov
 按100M实测投影，1B容量仍短约210--240GiB；下一步需要外置/扩容存储或重新定义门禁，
 不靠调大JVM堆启动1B。
 
+**2027-01-01 1B原始输入处置门禁：** 只读核验正式 NULL 表已完整存在：
+`count=1,000,000,000`、ID范围1..1B、代表标签列全NULL。其原始 CSV 输入
+`/home/pixels/projects/pixels-benchmark/68col-generator/data-1b`约226GiB、129个分片、
+无打开文件。删除它可把根盘余量从约190GiB提高到约416GiB，但会失去严格 CSV/LOAD
+版`INSERT_TAGGED_1B`的可重跑输入；从NULL表做`INSERT ... SELECT`不能冒充同一基线。
+已新增 `RFC_CAPACITY_GATE_INPUT_DISPOSITION_20270101.md` 记录保留、删除或外置归档
+三种选择，当前尚未删除输入，仍未启动1B UPDATE/COMPACT。
+
