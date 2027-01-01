@@ -43,11 +43,17 @@
 
 ## 当前决定
 
-本 RFC 只记录容量门禁和取舍，尚未删除 `data-1b`，也未启动 1B UPDATE/COMPACT。
+用户已确认优先把当前正式 NULL 基表完整跑完一次，采用选项 B：删除本机 CSV 输入，
+不重跑 `INSERT_TAGGED_1B`，直接从已经验收的
+`insert_null_1b_formal_20261226` 执行完整 `INSERT_THEN_UPDATE_1B` 的 UPDATE 阶段，
+补齐全部 1B 行的 60 个物理标签列，然后执行 COMPACT、publish 和全量读回。
+
+该决定接受 CSV/LOAD 版 `INSERT_TAGGED_1B` 失去严格重跑能力；已有带标签 INSERT 结果、
+耗时和完整性记录继续保留在 Git/RFC 中。删除前已核验正式 NULL 表完整、输入无打开文件，
+并已将精确路径和逐文件规模记录在本 RFC。删除后必须重新核对磁盘门禁，再启动 UPDATE。
 逐文件核验命令为：
 
 ```bash
 find /home/pixels/projects/pixels-benchmark/68col-generator/data-1b \
   -maxdepth 1 -type f -printf '%f\t%s\t%TY-%Tm-%TdT%TH:%TM:%TS\n' | sort -V
 ```
-需要明确选择 A、B 或 C 后再继续。

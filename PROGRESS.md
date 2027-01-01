@@ -2729,3 +2729,9 @@ COMPACT进程。剩余约22GiB `rebuild-data`主要是已接受的100M NULL prov
 已新增 `RFC_CAPACITY_GATE_INPUT_DISPOSITION_20270101.md` 记录保留、删除或外置归档
 三种选择，当前尚未删除输入，仍未启动1B UPDATE/COMPACT。
 
+**2027-01-01 用户确认执行当前1B：** 采用删除CSV输入的选项，保留正式
+`insert_null_1b_formal_20261226`，直接完成一次完整`INSERT_THEN_UPDATE_1B`：对1B行
+补齐全部60个物理标签列，再做COMPACT、publish和全量读回。不重跑CSV/LOAD版
+`INSERT_TAGGED_1B`，也不把`INSERT ... SELECT`冒充该基线。删除前已完成正式NULL表和
+输入无打开文件核验；执行决定已写入 `RFC_CAPACITY_GATE_INPUT_DISPOSITION_20270101.md`。
+
