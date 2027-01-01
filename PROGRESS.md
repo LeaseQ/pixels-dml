@@ -2665,6 +2665,12 @@ Trino全量读回通过：`rows=100000000, min_id=1, max_id=100000000`；
 最新安排并讨论是否进入1B，不在本记录提交后自行启动1B，也不开展预热、重复测量、
 并发梯度或限速实验。
 
+100M核心吞吐量按阶段口径为：INSERT `163.5K rows/s`（611.539s）；UPDATE 60列
+`276.2K rows/s`（客户端累计约362s，等价`16.57M tag-cells/s`）；COMPACT完整
+build `49.7K rows/s`（2012.521s）；COMPACT物理重写`99.4K rows/s`
+（1006.476s）。UPDATE→COMPACT串行交付的派生吞吐为`42.1K rows/s`，不包含INSERT
+和读回。UPDATE调度时间边界另为337s、约296.7K rows/s，不替代客户端主口径。
+
 **2026-12-31 20:15 UTC P1 100M后1B容量复核：** 重新拉取远端分支后确认没有新的
 实验安排；RFC要求先做容量门禁，不自动启动1B。隔离主机只读快照为：总内存约503GiB，
 `free -h`显示available约389GiB、free约39GiB、swap已用约3.4GiB；隔离Retina
